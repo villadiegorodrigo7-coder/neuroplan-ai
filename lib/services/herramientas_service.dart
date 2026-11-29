@@ -437,14 +437,19 @@ class HerramientasService {
   }
 
   /// Registra el cierre humano del ciclo después del Concierto Final.
-  static Future<void> cerrarCiclo(String cicloId) async {
+  static Future<void> cerrarCiclo(
+    String cicloId, {
+    required Map<String, dynamic> conciertoArchivado,
+  }) async {
     final data = await cargar();
     final indice = data.ciclos.indexWhere((c) => c.id == cicloId);
     if (indice < 0) throw StateError('No se encontró el ciclo solicitado.');
     final ciclo = data.ciclos[indice];
-    if (!ciclo.periodoCompletado(DateTime.now())) {
-      throw StateError('El período del ciclo todavía no ha terminado.');
+    if (ciclo.tieneConciertoCerrado) return;
+    if (!ciclo.puedeRealizarConciertoFinal) {
+      throw StateError('El ciclo todavía no está disponible para el cierre.');
     }
+    ciclo.conciertoArchivado = conciertoArchivado;
     ciclo.conciertoFinalCompletado = true;
     ciclo.estado = 'cerrado';
     await guardar(data);

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/agenda_event.dart';
 import '../models/chat_conversation.dart';
 import '../models/entrada_diario.dart';
+import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
 import '../models/recorrido_rueda.dart';
 import '../models/task.dart';
@@ -19,6 +20,7 @@ import 'tasks_service.dart';
 class ConciertoFinalSnapshot {
   final CicloNeuroplan ciclo;
   final List<RecorridoPilar> recorridoRueda;
+  final List<ObjetivoRueda> objetivosDelPeriodo;
   /// Vista de seguimiento: no habilita reflexión ni cierre definitivo.
   final bool esVistaPrevia;
   final String fechaHasta;
@@ -48,6 +50,7 @@ class ConciertoFinalSnapshot {
     Map<String, int> valoresRuedaActual = const {},
     this.ruedaInicialHistorica = false,
     List<RecorridoPilar> recorridoRueda = const [],
+    List<ObjetivoRueda> objetivosDelPeriodo = const [],
     required List<EntradaDiario> diarios,
     required List<Task> tareas,
     required List<AgendaOcurrenciaSnapshot> agenda,
@@ -61,6 +64,7 @@ class ConciertoFinalSnapshot {
   })  : valoresRuedaInicial = Map.unmodifiable(valoresRuedaInicial),
         valoresRuedaActual = Map.unmodifiable(valoresRuedaActual),
         recorridoRueda = List.unmodifiable(recorridoRueda),
+        objetivosDelPeriodo = List.unmodifiable(objetivosDelPeriodo),
         diarios = List.unmodifiable(diarios),
         tareas = List.unmodifiable(tareas),
         agenda = List.unmodifiable(agenda),
@@ -68,6 +72,61 @@ class ConciertoFinalSnapshot {
         evaluaciones = List.unmodifiable(evaluaciones),
         conversaciones = List.unmodifiable(conversaciones),
         historialActividades = List.unmodifiable(historialActividades);
+
+  /// Guarda los datos de la vista visual, sin duplicar mensajes de chat.
+  Map<String, dynamic> _archivar() => {
+    'fechaHasta': fechaHasta,
+    'objetivosDelPeriodo': objetivosDelPeriodo.map((e) => e.toJson()).toList(),
+    'valoresRuedaInicial': valoresRuedaInicial,
+    'valoresRuedaActual': valoresRuedaActual,
+    'ruedaInicialHistorica': ruedaInicialHistorica,
+    'diarios': diarios.map((e) => {
+      'fecha': e.fecha, 'semaforo': e.semaforo,
+      'energia': e.energia, 'estado': e.estado,
+    }).toList(),
+    'tareas': tareas.map((e) => e.toJson()).toList(),
+    'agenda': agenda.map((e) => {
+      'eventoId': e.eventoId, 'titulo': e.titulo, 'fecha': e.fecha,
+      'marcada': e.marcada, 'cumplida': e.cumplida,
+    }).toList(),
+    'habitos': habitos.map((e) => {
+      'habitoId': e.habitoId, 'nombre': e.nombre, 'tipo': e.tipo,
+      'fecha': e.fecha, 'realizado': e.realizado,
+    }).toList(),
+  };
+
+  factory ConciertoFinalSnapshot._desdeArchivo(
+    CicloNeuroplan ciclo, Map<String, dynamic> json,
+  ) {
+    List<Map<String, dynamic>> lista(String clave) =>
+        (json[clave] as List? ?? const []).cast<Map<String, dynamic>>();
+
+    return ConciertoFinalSnapshot(
+      ciclo: ciclo,
+      fechaHasta: json['fechaHasta'] as String,
+      objetivosDelPeriodo: lista('objetivosDelPeriodo').map(ObjetivoRueda.fromJson).toList(),
+      valoresRuedaInicial: Map<String, int>.from(json['valoresRuedaInicial'] as Map),
+      valoresRuedaActual: Map<String, int>.from(json['valoresRuedaActual'] as Map),
+      ruedaInicialHistorica: json['ruedaInicialHistorica'] == true,
+      diarios: lista('diarios').map(EntradaDiario.fromJson).toList(),
+      tareas: lista('tareas').map(Task.fromJson).toList(),
+      agenda: lista('agenda').map((e) => AgendaOcurrenciaSnapshot(
+        eventoId: e['eventoId'] as String, titulo: e['titulo'] as String,
+        fecha: e['fecha'] as String, marcada: e['marcada'] as bool,
+        cumplida: e['cumplida'] as bool,
+      )).toList(),
+      habitos: lista('habitos').map((e) => HabitoRegistroSnapshot(
+        habitoId: e['habitoId'] as String, nombre: e['nombre'] as String,
+        tipo: e['tipo'] as String, fecha: e['fecha'] as String,
+        realizado: e['realizado'] as bool,
+      )).toList(),
+      evaluaciones: const [],
+      conversaciones: const [],
+      historialActividades: const [],
+      historialActividadesDisponible: false,
+      historialActividadesConsultado: false,
+    );
+  }
 
   /// Solo los tres indicadores actualmente disponibles en Mi Pulso.
   int get diasConPulso => diarios.where((e) =>
@@ -112,12 +171,30 @@ class ConciertoFinalSnapshot {
       salida.writeln('Que no exista una valoración nueva dentro del ciclo NO significa que falte la valoración actual ni que el bienestar haya empeorado. La Rueda pertenece a la vida de la persona, no a los 30 días.');
     }
     if (recorridoRueda.isNotEmpty) {
+      salida.writeln('RUEDA DE LA VIDA · REGISTROS DEL PERÍODO');
       for (final pilar in recorridoRueda) {
+        final partida = pilar.inicio?.valor;
+        final ultima = pilar.ultimo?.valor;
+        if (partida != null && ultima != null) {
+          salida.writeln('- ${pilar.pilar}: partida $partida, última dentro del período $ultima.');
+        }
         for (final nota in pilar.notas.reversed.take(3)) {
           salida.writeln('NOTA EN ${pilar.pilar}: ${EntradaDiario.claveFecha(nota.fecha.toLocal())}: ${nota.nota}');
         }
       }
       salida.writeln('No conviertas las notas en puntuaciones ni asumas que un aumento en estrés representa una mejoría.');
+    }
+    if (objetivosDelPeriodo.isNotEmpty) {
+      salida.writeln('RUEDA DE OBJETIVOS · AVANCES REGISTRADOS DURANTE EL CICLO');
+      salida.writeln('Usa las puntuaciones como registros de la persona. '
+          'Describe el avance sin asumir que un 10 confirma el logro de la meta.');
+      for (final objetivo in objetivosDelPeriodo.take(20)) {
+        salida.writeln('- ${objetivo.nombre} · Meta: ${objetivo.meta}');
+        for (final avance in objetivo.avances.reversed.take(5)) {
+          final fecha = EntradaDiario.claveFecha(avance.fecha.toLocal());
+          salida.writeln('  $fecha · ${avance.valor}/10 · ${avance.nota}');
+        }
+      }
     }
     if (diarios.isNotEmpty) {
       salida.writeln('INDICADORES DE MI PULSO:');
@@ -224,25 +301,26 @@ class HabitoRegistroSnapshot {
   });
 }
 
-/// Prepara la información objetiva del Concierto Final.
-/// Esta clase es de solo lectura: la confirmación y el cierre pertenecen
-/// a la experiencia posterior, nunca a este servicio.
+/// Prepara el recorrido y archiva la vista visual al confirmar el cierre.
 class ConciertoFinalService {
   ConciertoFinalService._();
 
   static const String _tablaHistorial = 'historial_actividades';
 
+  static Future<void> cerrar(String cicloId) async {
+    final snapshot = await preparar(cicloId: cicloId);
+    if (snapshot.ciclo.tieneConciertoCerrado) return;
+    await HerramientasService.cerrarCiclo(
+      cicloId,
+      conciertoArchivado: snapshot._archivar(),
+    );
+  }
+
   static Future<ConciertoFinalSnapshot> preparar({
     required String cicloId,
     bool vistaPrevia = false,
   }) async {
-    final herramientasFuture = HerramientasService.cargar();
-    final diariosFuture = DiarioStore.instance.cargar();
-    final tareasFuture = TasksService.instance.cargar();
-    final agendaFuture = AgendaStore.instance.cargar();
-    final conversacionesFuture = ChatHistoryService.loadConversations();
-
-    final herramientas = await herramientasFuture;
+    final herramientas = await HerramientasService.cargar();
     CicloNeuroplan? ciclo;
     for (final candidato in herramientas.ciclos) {
       if (candidato.id == cicloId) {
@@ -254,8 +332,13 @@ class ConciertoFinalService {
     if (ciclo == null) {
       throw StateError('No se encontró el ciclo solicitado.');
     }
-    if (ciclo.estado != 'activo' || ciclo.conciertoFinalCompletado) {
-      throw StateError('Este ciclo no está disponible para un nuevo Concierto Final.');
+    final cerrado = ciclo.tieneConciertoCerrado;
+    if (!cerrado && ciclo.estado != 'activo') {
+      throw StateError('Este ciclo no está disponible para el Concierto Final.');
+    }
+    final archivo = ciclo.conciertoArchivado;
+    if (cerrado && !vistaPrevia && archivo != null) {
+      return ConciertoFinalSnapshot._desdeArchivo(ciclo, archivo);
     }
     final hoy = DateTime.now();
     final inicioCiclo = ciclo.inicio;
@@ -277,9 +360,9 @@ class ConciertoFinalService {
     }
 
     await Future.wait([
-      diariosFuture,
-      tareasFuture,
-      agendaFuture,
+      DiarioStore.instance.cargar(),
+      TasksService.instance.cargar(),
+      AgendaStore.instance.cargar(),
     ]);
 
     final desde = _clave(inicio);
@@ -325,7 +408,9 @@ class ConciertoFinalService {
         .toList()
       ..sort((a, b) => a.fecha.compareTo(b.fecha));
 
-    final conversaciones = await conversacionesFuture;
+    final conversaciones = cerrado
+        ? const <ChatConversation>[]
+        : await ChatHistoryService.loadConversations();
     // Los mensajes no tienen marca temporal individual en el modelo actual.
     // Por honestidad, solo se incluyen conversaciones creadas dentro del ciclo;
     // no se afirma que todos sus mensajes pertenezcan a ese período.
@@ -345,7 +430,7 @@ class ConciertoFinalService {
     // como diagnóstico confirmado en vez de atribuirles una fecha inventada.
     final diagnostico = herramientas.diagnosticoConversacional;
     final confirmados = <String, int>{
-      if (diagnostico?.confirmado == true)
+      if (!cerrado && diagnostico?.confirmado == true)
         for (final pilar in pilaresRuedaVida)
           if (diagnostico!.valoresConfirmados[pilar] != null &&
               diagnostico.valoresConfirmados[pilar]! >= 0 &&
@@ -366,10 +451,27 @@ class ConciertoFinalService {
         desde: desde,
         hasta: hasta,
       );
+      // Los cierres antiguos se reconstruyen solo con valoraciones fechadas.
+      if (cerrado) {
+        final registrosAlFinal = <String, RegistroRueda>{};
+        for (final registro in registros) {
+          final valor = registro.valor;
+          if (valor == null || valor < 0 || valor > 10 ||
+              _clave(registro.fecha.toLocal()).compareTo(hasta) > 0) {
+            continue;
+          }
+          final anterior = registrosAlFinal[registro.pilar];
+          if (anterior == null || registro.fecha.isAfter(anterior.fecha)) {
+            registrosAlFinal[registro.pilar] = registro;
+            confirmados[registro.pilar] = valor;
+          }
+        }
+      }
       for (final pilar in confirmados.keys) {
         final inicios = registros.where((r) =>
             r.pilar == pilar &&
             r.tipo == 'inicio' &&
+            (!cerrado || _clave(r.fecha.toLocal()).compareTo(hasta) <= 0) &&
             r.valor != null &&
             r.valor! >= 0 && r.valor! <= 10).toList()
           ..sort((a, b) => a.fecha.compareTo(b.fecha));
@@ -384,6 +486,22 @@ class ConciertoFinalService {
     // Cuando no existe un punto de partida histórico, los valores se
     // mantienen como referencia confirmada; nunca se afirma que son el pasado.
 
+    final objetivosDelPeriodo = <ObjetivoRueda>[];
+    for (final objetivo in herramientas.objetivosRueda) {
+      final avances = objetivo.avances.where((avance) {
+        final fecha = _clave(avance.fecha.toLocal());
+        return fecha.compareTo(desde) >= 0 && fecha.compareTo(hasta) <= 0;
+      }).toList()..sort((a, b) => a.fecha.compareTo(b.fecha));
+      if (avances.isEmpty) continue;
+      objetivosDelPeriodo.add(ObjetivoRueda(
+        id: objetivo.id,
+        nombre: objetivo.nombre,
+        meta: objetivo.meta,
+        fechaMeta: objetivo.fechaMeta,
+        avances: avances,
+      ));
+    }
+
     final historial = await _cargarHistorial(desde, hasta);
 
     return ConciertoFinalSnapshot(
@@ -395,6 +513,7 @@ class ConciertoFinalService {
       ruedaInicialHistorica: iniciales.isNotEmpty &&
           pilaresConOrigen.length == iniciales.length,
       recorridoRueda: recorridoRueda,
+      objetivosDelPeriodo: objetivosDelPeriodo,
       diarios: diarios,
       tareas: tareas,
       agenda: agenda,

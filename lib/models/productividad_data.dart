@@ -173,6 +173,10 @@ class CicloNeuroplan {
   final String fechaInicio;
   final int duracionDias;
   bool conciertoFinalCompletado;
+  Map<String, dynamic>? conciertoArchivado;
+
+  bool get tieneConciertoCerrado =>
+      estado == 'cerrado' && conciertoFinalCompletado;
   String estado;
 
   CicloNeuroplan({
@@ -180,6 +184,7 @@ class CicloNeuroplan {
     required this.fechaInicio,
     this.duracionDias = 30,
     this.conciertoFinalCompletado = false,
+    this.conciertoArchivado,
     this.estado = 'activo',
   }) : assert(duracionDias > 0);
 
@@ -221,6 +226,7 @@ class CicloNeuroplan {
         'fechaInicio': fechaInicio,
         'duracionDias': duracionDias,
         'conciertoFinalCompletado': conciertoFinalCompletado,
+        if (conciertoArchivado != null) 'conciertoArchivado': conciertoArchivado,
         'estado': estado,
       };
 
@@ -230,6 +236,7 @@ class CicloNeuroplan {
         fechaInicio: (json['fechaInicio'] ?? '').toString(),
         duracionDias: (json['duracionDias'] as num?)?.toInt() ?? 30,
         conciertoFinalCompletado: json['conciertoFinalCompletado'] == true,
+        conciertoArchivado: json['conciertoArchivado'] as Map<String, dynamic>?,
         estado: (json['estado'] ?? 'activo').toString(),
       );
 }

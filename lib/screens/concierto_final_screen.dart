@@ -33,6 +33,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
 
   int _diaSeleccionado = 0;
   bool _mostrarRitmo = false;
+  bool _cerrando = false;
   bool _mostrarAcciones = false;
   bool _mostrarPartitura = false;
   Map<String, int> _valoresActualesRueda = const {};
@@ -54,14 +55,16 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     super.initState();
     _diaSeleccionado = _diasVividos > 0 ? _diasVividos - 1 : 0;
     _valoresActualesRueda = Map.of(snapshot.valoresRuedaActual);
-    HerramientasService.cambios.addListener(_actualizarRuedaConfirmada);
+    if (!snapshot.ciclo.tieneConciertoCerrado) {
+      HerramientasService.cambios.addListener(_actualizarRuedaConfirmada);
+    }
   }
 
   Future<void> _actualizarRuedaConfirmada() async {
     try {
       final datos = await HerramientasService.cargar();
       final diagnostico = datos.diagnosticoConversacional;
-      if (!mounted) return;
+      if (!mounted || _cerrando) return;
       final actuales = <String, int>{};
       if (diagnostico?.confirmado == true) {
         for (final pilar in pilaresRuedaVida) {
@@ -1030,6 +1033,87 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     );
   }
 
+  Future<void> _confirmarCierre() async {
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cerrar este ciclo'),
+        content: const Text(
+          'Tu recorrido se guardará en Conciertos anteriores, en Mi Pulso.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Todavía no'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Sí, cerrar ciclo'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmado != true || _cerrando) return;
+    setState(() => _cerrando = true);
+    try {
+      await ConciertoFinalService.cerrar(snapshot.ciclo.id);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tu ciclo quedó cerrado.')),
+      );
+      Navigator.of(context).pop();
+    } catch (error, stackTrace) {
+      debugPrint('Cierre del Concierto Final: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No pudimos guardar el cierre. Inténtalo de nuevo.')),
+      );
+    } finally {
+      if (mounted) setState(() => _cerrando = false);
+    }
+  }
+
+  Widget _objetivosDelPeriodo() {
+    final objetivos = snapshot.objetivosDelPeriodo;
+    if (objetivos.isEmpty) {
+      return _superficieCard(
+        child: const Text('Sin avances de objetivos registrados en este período.',
+          style: TextStyle(color: _textoTenue)),
+      );
+    }
+    return Column(
+      children: [
+        for (final objetivo in objetivos)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _superficieCard(
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(top: 8),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                title: Text(objetivo.nombre),
+                subtitle: Text(objetivo.meta),
+                leading: Text('${objetivo.valor}/10',
+                  style: const TextStyle(color: _turquesa, fontWeight: FontWeight.w700)),
+                children: [
+                  for (final avance in objetivo.avances.reversed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        '${EntradaDiario.claveFecha(avance.fecha.toLocal())} · ${avance.valor}/10',
+                      ),
+                      subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _pieMusical() {
     return Column(children: [
       SizedBox(height: 42, child: Stack(alignment: Alignment.center, children: [
@@ -1047,15 +1131,39 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
         textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 12, color: _textoTenue)),
       const SizedBox(height: 9),
-      if (!snapshot.esVistaPrevia) ...[
+      if (snapshot.ciclo.tieneConciertoCerrado)
+        Text(
+          snapshot.ciclo.conciertoArchivado == null
+              ? 'Recorrido reconstruido con los registros disponibles del período.'
+              : 'Recorrido guardado al cerrar el ciclo.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12, color: _textoTenue),
+        ),
+      if (!snapshot.esVistaPrevia && !snapshot.ciclo.tieneConciertoCerrado) ...[
         FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) =>
-              ChatScreen(conciertoFinalSnapshot: snapshot))),
+          onPressed: _cerrando ? null : () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) =>
+                ChatScreen(conciertoFinalSnapshot: snapshot)),
+            );
+            if (!mounted) return;
+            final datos = await HerramientasService.cargar();
+            if (mounted && ModalRoute.of(context)?.isCurrent == true &&
+                datos.ciclos.any((ciclo) =>
+                ciclo.id == snapshot.ciclo.id && ciclo.tieneConciertoCerrado)) {
+              Navigator.of(context).pop();
+            }
+          },
           icon: const Icon(Icons.auto_awesome_rounded),
           label: const Text('Reflexionar con Ágora'),
           style: FilledButton.styleFrom(
             backgroundColor: _lila, foregroundColor: _fondo),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _cerrando ? null : _confirmarCierre,
+          icon: const Icon(Icons.check_circle_outline_rounded),
+          label: Text(_cerrando ? 'Guardando…' : 'Cerrar mi ciclo'),
         ),
         const SizedBox(height: 10),
       ],
@@ -1165,6 +1273,10 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             _cultivando(),
             const SizedBox(height: 18),
             _transformacion(),
+            _titulo('Rueda de Objetivos',
+              subtitulo: 'Avances registrados durante este ciclo',
+              icono: Icons.track_changes_rounded),
+            _objetivosDelPeriodo(),
             const SizedBox(height: 19),
             _pieMusical(),
           ],

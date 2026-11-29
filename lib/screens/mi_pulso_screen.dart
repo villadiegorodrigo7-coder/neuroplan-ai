@@ -343,6 +343,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                       const SizedBox(height: 22),
                       _tareasDelDia(scheme),
                     ],
+                    ..._conciertosAnteriores(),
                   ],
                 );
               },
@@ -574,13 +575,26 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
     );
   }
 
-  Future<void> _abrirConciertoFinal() async {
-    final ciclo = _cicloActual;
-    if (ciclo == null ||
-        !ciclo.puedeRealizarConciertoFinal ||
-        _preparandoConcierto) {
-      return;
-    }
+  List<Widget> _conciertosAnteriores() {
+    final cerrados = _herramientas?.ciclos.reversed
+        .where((ciclo) => ciclo.tieneConciertoCerrado) ?? const [];
+    if (cerrados.isEmpty) return const [];
+    return [
+      const SizedBox(height: 22),
+      const Text('Conciertos anteriores'),
+      for (final ciclo in cerrados)
+        ListTile(
+          leading: const Icon(Icons.music_note_rounded),
+          title: Text('Ciclo del ${ciclo.fechaInicio}'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          enabled: !_preparandoConcierto,
+          onTap: () => _abrirConciertoFinal(ciclo),
+        ),
+    ];
+  }
+
+  Future<void> _abrirConciertoFinal(CicloNeuroplan ciclo) async {
+    if (_preparandoConcierto) return;
 
     setState(() => _preparandoConcierto = true);
     try {
@@ -660,7 +674,9 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: _preparandoConcierto ? null : _abrirConciertoFinal,
+              onPressed: _preparandoConcierto
+                  ? null
+                  : () => _abrirConciertoFinal(_cicloActual!),
               icon: _preparandoConcierto
                   ? const SizedBox.square(
                       dimension: 16,

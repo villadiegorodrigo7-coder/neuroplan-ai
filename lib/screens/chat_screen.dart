@@ -62,6 +62,7 @@ class _ChatScreenState extends State<ChatScreen>
   static const String _prefVoz = 'chat_voz_activada';
 
   bool _loadingHistory = true;
+  List<CicloNeuroplan> _ciclosConcierto = const [];
   bool _cerrandoConcierto = false;
   bool _proponerInicioCiclo = false;
   bool _esPrimerCiclo = true;
@@ -188,7 +189,9 @@ class _ChatScreenState extends State<ChatScreen>
       (c) => c.title == 'Nueva conversación' && c.messages.isEmpty,
     );
 
+    final datos = await HerramientasService.cargar();
     if (!mounted) return;
+    _ciclosConcierto = datos.ciclos;
     if (widget.conciertoFinalSnapshot != null) {
       _conversations = list;
       await _abrirConciertoFinalSiCorresponde();
@@ -620,23 +623,21 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
-  bool _tieneMarcaConcierto(String marca) {
+  CicloNeuroplan? get _cicloConciertoActual {
     final id = _cicloDeConcierto(_current);
-    return id != null &&
-        _current!.messages.any(
-          (m) =>
-              m.role == 'system' &&
-              (m.content == '$marca:$id' ||
-                  (marca == 'CONCIERTO_FINAL_CIERRE_DISPONIBLE' &&
-                      m.content == '$marca:')),
-        );
+    return _ciclosConcierto.where((ciclo) => ciclo.id == id).firstOrNull;
   }
 
   bool get _cierreConciertoDisponible =>
-      _tieneMarcaConcierto('CONCIERTO_FINAL_CIERRE_DISPONIBLE');
+      _cicloConciertoActual?.puedeRealizarConciertoFinal == true;
 
-  bool get _conciertoFinalYaCerrado =>
-      _tieneMarcaConcierto('CONCIERTO_FINAL_CERRADO');
+  bool get _conciertoFinalYaCerrado {
+    final id = _cicloDeConcierto(_current);
+    return id != null &&
+        (_cicloConciertoActual?.tieneConciertoCerrado == true ||
+            _current!.messages.any((m) =>
+                m.role == 'system' && m.content == 'CONCIERTO_FINAL_CERRADO:$id'));
+  }
 
   Future<void> _confirmarCierreConciertoFinal() async {
     final conv = _current;
@@ -687,7 +688,8 @@ class _ChatScreenState extends State<ChatScreen>
       _cerrandoConcierto = true;
     });
     try {
-      await HerramientasService.cerrarCiclo(cicloId);
+      await ConciertoFinalService.cerrar(cicloId);
+      _ciclosConcierto = (await HerramientasService.cargar()).ciclos;
       conv.messages.add(
         ChatMessageData(
           role: 'system',
@@ -909,14 +911,6 @@ class _ChatScreenState extends State<ChatScreen>
       }
     }
     const marcadorCierre = '[[CONCIERTO_FINAL_CIERRE_DISPONIBLE]]';
-    final cicloConcierto = _cicloDeConcierto(conv);
-    if (cicloConcierto != null &&
-        respuestaAgora.trimRight().endsWith(marcadorCierre)) {
-      final marca = 'CONCIERTO_FINAL_CIERRE_DISPONIBLE:$cicloConcierto';
-      if (!conv.messages.any((m) => m.role == 'system' && m.content == marca)) {
-        conv.messages.add(ChatMessageData(role: 'system', content: marca));
-      }
-    }
     final interpretada = AccionAgora.interpretar(extraccion.mensaje);
     final response = interpretada.mensaje
         .replaceAll('[[DIAGNOSTICO_COMPLETO]]', '')
@@ -1048,10 +1042,8 @@ class _ChatScreenState extends State<ChatScreen>
         'Concierto Final sí es una evaluación reflexiva del recorrido, pero nunca un examen, '
         'un diagnóstico clínico ni una calificación del bienestar de la persona. '
         'Cuando la reflexión haya llegado naturalmente a una síntesis suficiente, comparte una '
-        'síntesis breve y pregunta si la persona siente que desea cerrar este ciclo. Solo en ese '
-        'momento, al final de tu respuesta, añade exactamente el marcador técnico '
-        '[[CONCIERTO_FINAL_CIERRE_DISPONIBLE]]. No añadas ese marcador antes de haber escuchado '
-        'y sintetizado el recorrido. La persona decide si cierra; nunca cierres por ella.'
+        'síntesis breve. La persona puede cerrar desde la interfaz cuando lo decida. '
+        'Nunca cierres por ella ni le exijas completar esta conversación.'
         '${contextoConcierto == null ? '' : '\n\nRECORRIDO RECOPILADO PARA ESTA CONVERSACIÓN:\n$contextoConcierto'}',
       );
     }
