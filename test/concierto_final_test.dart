@@ -161,6 +161,12 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
       ciclos: [ciclo],
       objetivosRueda: [
         ObjetivoRueda(
+          id: 'piano',
+          nombre: 'Piano',
+          meta: 'Aprender una canción',
+          fechaMeta: '2025-05-10',
+        ),
+        ObjetivoRueda(
           id: 'lectura',
           nombre: 'Lectura',
           meta: 'Leer un libro',
@@ -228,4 +234,40 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(find.text('2 → 10'), 250);
   expect(find.text('2 → 10'), findsOneWidget);
+
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+  final empezar = find.text('Comenzar un nuevo ciclo');
+  await tester.scrollUntilVisible(
+    empezar,
+    -180,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(empezar);
+  await tester.pumpAndSettle();
+  await tester.tap(empezar);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Todavía no'));
+  await tester.pumpAndSettle();
+  expect((await HerramientasService.cargar()).ciclos, hasLength(1));
+
+  await tester.tap(empezar);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Comenzar hoy'));
+  await tester.pumpAndSettle();
+  final siguiente = await HerramientasService.cargar();
+  expect(siguiente.ciclos, hasLength(2));
+  expect(siguiente.ciclos.first.tieneConciertoCerrado, isTrue);
+  expect(siguiente.ciclos.first.conciertoArchivado, isNotNull);
+  expect(siguiente.ciclos.last.diaDelCiclo(DateTime.now()), 1);
+  expect(
+    siguiente.objetivosRueda.where((o) => o.completado).single.nombre,
+    'Lectura',
+  );
+  expect(
+    siguiente.objetivosRueda.where((o) => !o.completado).single.nombre,
+    'Piano',
+  );
+  expect(siguiente.puedeCrearRuedaObjetivos(DateTime.now()), isTrue);
+  expect(find.text('Comenzar un nuevo ciclo'), findsNothing);
 }

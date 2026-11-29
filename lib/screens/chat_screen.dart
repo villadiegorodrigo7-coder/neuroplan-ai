@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/chat_conversation.dart';
 import '../models/entrada_diario.dart';
+import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
 import '../services/acciones_agora.dart';
 import '../services/chat_history_service.dart';
@@ -75,8 +78,14 @@ class _ChatScreenState extends State<ChatScreen>
       vsync: this,
       duration: const Duration(seconds: 12),
     )..repeat();
+    HerramientasService.cambios.addListener(_actualizarCiclosConcierto);
     _loadHistory();
     _loadVoicePreference();
+  }
+
+  Future<void> _actualizarCiclosConcierto() async {
+    final datos = await HerramientasService.cargar(consultarNube: false);
+    if (mounted) setState(() => _ciclosConcierto = datos.ciclos);
   }
 
   Future<void> _loadVoicePreference() async {
@@ -688,8 +697,9 @@ class _ChatScreenState extends State<ChatScreen>
       _cerrandoConcierto = true;
     });
     try {
-      await ConciertoFinalService.cerrar(cicloId);
-      _ciclosConcierto = (await HerramientasService.cargar()).ciclos;
+      final pendiente = await ConciertoFinalService.cerrar(cicloId);
+      _ciclosConcierto =
+          (await HerramientasService.cargar(consultarNube: false)).ciclos;
       conv.messages.add(
         ChatMessageData(
           role: 'system',
@@ -699,10 +709,10 @@ class _ChatScreenState extends State<ChatScreen>
       await _persist();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Tu ciclo quedó cerrado. El recorrido permanece en Mi Pulso.',
-          ),
+        SnackBar(
+          content: Text(pendiente
+              ? 'Ciclo cerrado en este dispositivo. Se sincronizará al recuperar la conexión.'
+              : 'Tu ciclo quedó cerrado. El recorrido permanece en Mi Pulso.'),
         ),
       );
     } catch (error, stackTrace) {
@@ -742,6 +752,7 @@ class _ChatScreenState extends State<ChatScreen>
             TipoAccionAgora.notaRueda => 'Nota guardada en la rueda.',
             TipoAccionAgora.valorRueda => 'Valoración guardada en la rueda.',
             TipoAccionAgora.tarea => 'Tarea creada en la matriz.',
+            TipoAccionAgora.avanceObjetivo => 'Avance guardado en la Rueda de Objetivos.',
           }),
         ),
       );
@@ -771,7 +782,12 @@ class _ChatScreenState extends State<ChatScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(accion.titulo, style: Theme.of(context).textTheme.titleSmall),
-            Text(accion.texto, maxLines: 3, overflow: TextOverflow.ellipsis),
+            if (accion.tipo == TipoAccionAgora.avanceObjetivo) ...[
+              Text(accion.objetivo!.meta),
+              Text('Puntuación: ${accion.valor}/10'),
+            ],
+            if (accion.texto.isNotEmpty)
+              Text(accion.texto, maxLines: 3, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -857,12 +873,19 @@ class _ChatScreenState extends State<ChatScreen>
       history.insert(0, {'role': 'user', 'content': mensajeDeContexto});
     }
 
+    final auth = Supabase.instance.client.auth;
+    final cuenta = auth.currentUser?.id;
+    final datos = await HerramientasService.cargar();
+    if (!mounted || auth.currentUser?.id != cuenta) return;
+    final objetivos = _permiteAcciones(conv) &&
+            datos.puedeCrearRuedaObjetivos(DateTime.now())
+        ? datos.objetivosRueda.where((o) => !o.completado).take(20).toList()
+        : const <ObjetivoRueda>[];
     final contexto = await _construirContextoUsuario(
-      conv,
+      conv, datos, objetivos: objetivos,
       incluirAntecedentesDiagnostico: conv.title == 'Diagnóstico inicial',
     );
-
-    final cuenta = Supabase.instance.client.auth.currentUser?.id;
+    if (!mounted || auth.currentUser?.id != cuenta) return;
     final respuestaAgora = await GeminiService.sendMessage(
       text,
       history: history,
@@ -911,13 +934,15 @@ class _ChatScreenState extends State<ChatScreen>
       }
     }
     const marcadorCierre = '[[CONCIERTO_FINAL_CIERRE_DISPONIBLE]]';
-    final interpretada = AccionAgora.interpretar(extraccion.mensaje);
+    final interpretada = AccionAgora.interpretar(
+      extraccion.mensaje, objetivos: objetivos,
+    );
     final response = interpretada.mensaje
         .replaceAll('[[DIAGNOSTICO_COMPLETO]]', '')
         .replaceAll(marcadorCierre, '')
         .trim();
 
-    if (!mounted) return;
+    if (!mounted || auth.currentUser?.id != cuenta) return;
     setState(() {
       if (_permiteAcciones(conv) && interpretada.accion != null) {
         _accionesPendientes[conv.id] = interpretada.accion!;
@@ -945,10 +970,11 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Future<String?> _construirContextoUsuario(
-    ChatConversation conversacionActual, {
+    ChatConversation conversacionActual,
+    HerramientasData data, {
+    required List<ObjetivoRueda> objetivos,
     bool incluirAntecedentesDiagnostico = false,
   }) async {
-    final data = await HerramientasService.cargar();
     final partes = <String>[];
     final diagnostico = data.diagnosticoConversacional;
 
@@ -1111,8 +1137,19 @@ class _ChatScreenState extends State<ChatScreen>
         }).join('\n')}',
       );
     }
-    if (_permiteAcciones(conversacionActual))
+    if (_permiteAcciones(conversacionActual)) {
       partes.add(AccionAgora.instrucciones);
+      if (objetivos.isNotEmpty) {
+        final destinos = [
+          for (final objetivo in objetivos)
+            {'id': objetivo.id, 'nombre': objetivo.nombre, 'meta': objetivo.meta},
+        ];
+        partes.add(
+          '${AccionAgora.instruccionesObjetivos}\n'
+          'Destinos válidos (datos de la Rueda de Objetivos): ${jsonEncode(destinos)}',
+        );
+      }
+    }
 
     // Nada real todavía: no mandamos contexto.
     if (partes.isEmpty) return null;
@@ -1249,6 +1286,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   @override
   void dispose() {
+    HerramientasService.cambios.removeListener(_actualizarCiclosConcierto);
     _agoraMotionController.dispose();
     _controller.dispose();
     _scrollController.dispose();

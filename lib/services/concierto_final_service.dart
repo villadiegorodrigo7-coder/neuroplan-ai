@@ -308,13 +308,20 @@ class ConciertoFinalService {
 
   static const String _tablaHistorial = 'historial_actividades';
 
-  static Future<void> cerrar(String cicloId) async {
+  /// Devuelve si el dispositivo todavía debe subir el cierre a la nube.
+  static Future<bool> cerrar(String cicloId) async {
+    final cuenta = Supabase.instance.client.auth.currentUser?.id;
     final snapshot = await preparar(cicloId: cicloId);
-    if (snapshot.ciclo.tieneConciertoCerrado) return;
-    await HerramientasService.cerrarCiclo(
-      cicloId,
-      conciertoArchivado: snapshot._archivar(),
-    );
+    if (Supabase.instance.client.auth.currentUser?.id != cuenta) {
+      throw StateError('La sesión cambió.');
+    }
+    if (!snapshot.ciclo.tieneConciertoCerrado) {
+      await HerramientasService.cerrarCiclo(
+        cicloId,
+        conciertoArchivado: snapshot._archivar(),
+      );
+    }
+    return HerramientasService.hayCambiosPendientes();
   }
 
   static Future<ConciertoFinalSnapshot> preparar({

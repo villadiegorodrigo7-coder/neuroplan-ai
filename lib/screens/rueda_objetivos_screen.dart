@@ -18,6 +18,27 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
   late Future<HerramientasData> _datos = HerramientasService.cargar();
   bool _guardando = false;
 
+  @override
+  void initState() {
+    super.initState();
+    HerramientasService.cambios.addListener(_actualizar);
+  }
+
+  void _actualizar() {
+    if (mounted) {
+      final datos = HerramientasService.cargar(consultarNube: false);
+      setState(() {
+        _datos = datos;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    HerramientasService.cambios.removeListener(_actualizar);
+    super.dispose();
+  }
+
   Future<void> _editar({ObjetivoRueda? objetivo, required Color color}) async {
     var nombre = objetivo?.nombre ?? '';
     var meta = objetivo?.meta ?? '';
@@ -149,7 +170,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
       ),
     );
     if (nuevo == null || !mounted) return;
-    await _guardarObjetivo(nuevo);
+    await _guardarObjetivo(nuevo, anterior: objetivo);
   }
 
   Future<void> _confirmarMeta(ObjetivoRueda objetivo) async {
@@ -178,31 +199,46 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
   Future<void> _guardarObjetivo(
     ObjetivoRueda nuevo, {
     bool confirmarMeta = false,
+    ObjetivoRueda? anterior,
   }) async {
     if (_guardando) return;
     setState(() => _guardando = true);
     try {
-      final datos = await HerramientasService.cargar();
-      if (!mounted || !datos.puedeCrearRuedaObjetivos(DateTime.now())) return;
-      final indice = datos.objetivosRueda.indexWhere(
-        (item) => item.id == nuevo.id,
-      );
-      if (confirmarMeta) {
-        if (indice < 0) return;
+      await HerramientasService.modificar<void>((datos) {
+        if (!mounted || !datos.puedeCrearRuedaObjetivos(DateTime.now())) return;
+        final indice = datos.objetivosRueda.indexWhere(
+          (item) => item.id == nuevo.id,
+        );
+        if (indice < 0) {
+          if (!confirmarMeta && anterior == null) {
+            datos.objetivosRueda.add(nuevo);
+          }
+          return;
+        }
         final actual = datos.objetivosRueda[indice];
-        if (actual.meta != nuevo.meta) return;
-        final completado = actual.completar(DateTime.now());
-        if (identical(actual, completado)) return;
-        datos.objetivosRueda[indice] = completado;
-      } else if (indice < 0) {
-        datos.objetivosRueda.add(nuevo);
-      } else if (!datos.objetivosRueda[indice].completado) {
-        datos.objetivosRueda[indice] = nuevo;
-      } else {
-        return;
-      }
-      await HerramientasService.guardar(datos);
-      if (mounted) setState(() => _datos = Future.value(datos));
+        if (confirmarMeta) {
+          if (actual.meta == nuevo.meta) {
+            datos.objetivosRueda[indice] = actual.completar(DateTime.now());
+          }
+          return;
+        }
+        if (actual.completado || anterior == null) return;
+        final avances = [
+          ...actual.avances,
+          ...nuevo.avances.skip(anterior.avances.length),
+        ]..sort((a, b) => a.fecha.compareTo(b.fecha));
+        datos.objetivosRueda[indice] = ObjetivoRueda(
+          id: actual.id,
+          nombre: nuevo.nombre == anterior.nombre
+              ? actual.nombre
+              : nuevo.nombre,
+          meta: nuevo.meta == anterior.meta ? actual.meta : nuevo.meta,
+          fechaMeta: nuevo.fechaMeta == anterior.fechaMeta
+              ? actual.fechaMeta
+              : nuevo.fechaMeta,
+          avances: avances,
+        );
+      });
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

@@ -1056,10 +1056,12 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     if (!mounted || confirmado != true || _cerrando) return;
     setState(() => _cerrando = true);
     try {
-      await ConciertoFinalService.cerrar(snapshot.ciclo.id);
+      final pendiente = await ConciertoFinalService.cerrar(snapshot.ciclo.id);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tu ciclo quedó cerrado.')),
+        SnackBar(content: Text(pendiente
+            ? 'Ciclo cerrado en este dispositivo. Se sincronizará al recuperar la conexión.'
+            : 'Tu ciclo quedó cerrado.')),
       );
       Navigator.of(context).pop();
     } catch (error, stackTrace) {

@@ -17,6 +17,19 @@ class ObjetivoRueda {
 
   bool get completado => completadoEn != null;
 
+  ObjetivoRueda registrarAvance(AvanceObjetivo avance) {
+    if (completado || avance.valor < 0 || avance.valor > 10) {
+      throw StateError('Este avance no se puede registrar.');
+    }
+    return ObjetivoRueda(
+      id: id,
+      nombre: nombre,
+      meta: meta,
+      fechaMeta: fechaMeta,
+      avances: [...avances, avance]..sort((a, b) => a.fecha.compareTo(b.fecha)),
+    );
+  }
+
   ObjetivoRueda completar(DateTime fecha) {
     if (completado || valor != 10) return this;
     return ObjetivoRueda(

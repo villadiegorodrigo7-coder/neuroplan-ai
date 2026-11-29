@@ -38,6 +38,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   CicloNeuroplan? _cicloActual;
   HerramientasData? _herramientas;
   bool _preparandoConcierto = false;
+  bool _iniciandoCiclo = false;
 
   DateTime get _hoy => DateTime.now();
   int get _duracionCiclo => _cicloActual?.duracionDias ?? 30;
@@ -175,7 +176,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   }
 
   Future<void> _actualizarHerramientas() async {
-    final data = await HerramientasService.cargar();
+    final data = await HerramientasService.cargar(consultarNube: false);
     if (!mounted) return;
     setState(() => _aplicarHerramientas(data));
   }
@@ -298,53 +299,65 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                     ),
                   ],
                 );
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                  children: [
-                    _encabezadoPulso(scheme),
-                    const SizedBox(height: 18),
-                    // La Rueda de la Vida queda al frente para que sea
-                    // visible al entrar a Mi pulso, sin tener que buscarla
-                    // debajo del seguimiento de 30 días.
-                    _composicionDiagnostica(scheme),
-                    const SizedBox(height: 22),
-                    if (_cicloActual == null) ...[
-                      _invitacionIniciarCiclo(scheme),
-                    ] else ...[
-                      Text(
-                        'Tu recorrido · ciclo de $_duracionCiclo días',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.72),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      if (_cicloActual?.puedeRealizarConciertoFinal ==
-                          true) ...[
-                        _invitacionConciertoFinal(scheme),
-                        const SizedBox(height: 22),
-                      ] else if (_cicloActual?.puedeVerVistaPreviaConcierto(_hoy) == true) ...[
-                        _invitacionVistaPrevia(scheme),
-                        const SizedBox(height: 22),
-                      ],
-                      if (_herramientas?.puedeCrearRuedaObjetivos(_hoy) ==
-                          true) ...[
-                        OutlinedButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const RuedaObjetivosScreen(),
-                            ),
+                return RefreshIndicator(
+                  onRefresh: HerramientasService.refrescar,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                    children: [
+                      _encabezadoPulso(scheme),
+                      const SizedBox(height: 18),
+                      // La Rueda de la Vida queda al frente para que sea
+                      // visible al entrar a Mi pulso, sin tener que buscarla
+                      // debajo del seguimiento de 30 días.
+                      _composicionDiagnostica(scheme),
+                      const SizedBox(height: 22),
+                      if (_cicloActual == null) ...[
+                        _invitacionIniciarCiclo(scheme),
+                      ] else ...[
+                        Text(
+                          'Tu recorrido · ciclo de $_duracionCiclo días',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
                           ),
-                          icon: const Icon(Icons.track_changes_rounded),
-                          label: const Text('Rueda de Objetivos'),
                         ),
                         const SizedBox(height: 14),
+                        if (_cicloActual?.puedeRealizarConciertoFinal ==
+                            true) ...[
+                          _invitacionConciertoFinal(scheme),
+                          const SizedBox(height: 22),
+                        ] else if (_cicloActual?.puedeVerVistaPreviaConcierto(_hoy) == true) ...[
+                          _invitacionVistaPrevia(scheme),
+                          const SizedBox(height: 22),
+                        ],
+                        if (_cicloFinalizado) ...[
+                          FilledButton.icon(
+                            onPressed: _iniciandoCiclo ? null : _confirmarSiguienteCiclo,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(_iniciandoCiclo ? 'Iniciando…' : 'Comenzar un nuevo ciclo'),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        if (_herramientas?.puedeCrearRuedaObjetivos(_hoy) ==
+                            true) ...[
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const RuedaObjetivosScreen(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.track_changes_rounded),
+                            label: const Text('Rueda de Objetivos'),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        resumen,
+                        const SizedBox(height: 22),
+                        _tareasDelDia(scheme),
                       ],
-                      resumen,
-                      const SizedBox(height: 22),
-                      _tareasDelDia(scheme),
+                      ..._conciertosAnteriores(),
                     ],
-                    ..._conciertosAnteriores(),
-                  ],
+                  ),
                 );
               },
             ),
@@ -693,6 +706,46 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmarSiguienteCiclo() async {
+    final anterior = _cicloActual;
+    if (anterior == null || !anterior.tieneConciertoCerrado || _iniciandoCiclo) return;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Comenzar un nuevo ciclo'),
+        content: const Text(
+          'Hoy será el día 1 de un nuevo ciclo de 30 días. Tu concierto '
+          'queda en Conciertos anteriores y tus objetivos abiertos siguen disponibles.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Todavía no'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Comenzar hoy'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmar != true || _iniciandoCiclo) return;
+
+    setState(() => _iniciandoCiclo = true);
+    try {
+      await HerramientasService.iniciarCiclo(despuesDe: anterior.id);
+      await _actualizarHerramientas();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No pudimos iniciar tu nuevo ciclo. Inténtalo de nuevo.')),
+      );
+    } finally {
+      if (mounted) setState(() => _iniciandoCiclo = false);
+    }
   }
 
   Widget _invitacionIniciarCiclo(ColorScheme scheme) {

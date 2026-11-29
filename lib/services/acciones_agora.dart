@@ -1,25 +1,34 @@
 import 'dart:convert';
 
+import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
 import 'herramientas_service.dart';
 import 'historial_rueda_service.dart';
 import 'tasks_service.dart';
 
-enum TipoAccionAgora { notaRueda, valorRueda, tarea }
+enum TipoAccionAgora { notaRueda, valorRueda, tarea, avanceObjetivo }
 
 class AccionAgora {
-  const AccionAgora._(this.tipo, this.destino, this.texto);
+  const AccionAgora._(
+    this.tipo,
+    this.destino,
+    this.texto, {
+    this.valor,
+    this.objetivo,
+  });
 
   final TipoAccionAgora tipo;
   final String destino;
   final String texto;
+  final int? valor;
+  final ObjetivoRueda? objetivo;
 
   static const _marca = '[[ACCION_NEUROPLAN]]';
 
   static String get instrucciones =>
       '''
 HERRAMIENTAS DE NEUROPLAN
-Si la persona acaba de expresar que quiere guardar una nota, cambiar una valoración o crear una tarea, puedes proponer una acción. Solo utiliza datos que ella haya dado. Pregunta si falta el pilar o el cuadrante. Presenta la acción como propuesta y espera la confirmación que ofrece la app. No afirmes que ya guardaste nada.
+Si la persona acaba de expresar que quiere guardar una nota, cambiar una valoración, crear una tarea o registrar el avance de un objetivo, puedes proponer una acción. Solo utiliza datos que ella haya dado. Pregunta por el dato necesario que falte. Presenta la acción como propuesta y espera la confirmación que ofrece la app. No afirmes que ya guardaste nada.
 Añade como máximo una acción, en la última línea, sin Markdown, después de tu respuesta normal. Formatos exactos:
 $_marca {"tipo":"nota_rueda","destino":"Familia","texto":"Reservar una tarde para compartir"}
 $_marca {"tipo":"valor_rueda","destino":"Familia","texto":"4"}
@@ -30,7 +39,22 @@ Una nota registra un objetivo o avance. No cambia una valoración de la rueda.
 Para proponer valor_rueda, la persona debe indicar explícitamente qué pilar quiere valorar y un entero del 0 al 10. El valor debe aparecer como texto numérico, sin unidades. No deduzcas un número de una conversación ni de una nota. Solo puedes proponer una valoración si la rueda inicial ya está confirmada.
 ''';
 
-  static ({String mensaje, AccionAgora? accion}) interpretar(String respuesta) {
+  static String get instruccionesObjetivos =>
+      """
+Para registrar un avance en la Rueda de Objetivos, la persona debe indicar el
+objetivo y una puntuación explícita del 0 al 10. Pregunta por el dato que falte;
+si hay más de un objetivo con el mismo nombre, pide que aclare cuál. Usa solo
+el id de un objetivo abierto presente en el contexto. El texto es una nota
+opcional que resume lo que la persona pidió registrar. No deduzcas la puntuación
+de esa nota ni del historial. Espera la confirmación del botón de la app.
+Un 10 se guarda como avance; la persona confirma por separado si cumplió su meta.
+$_marca {"tipo":"avance_objetivo","destino":"id_del_objetivo","valor":6,"texto":"Nota opcional"}
+""";
+
+  static ({String mensaje, AccionAgora? accion}) interpretar(
+    String respuesta, {
+    Iterable<ObjetivoRueda> objetivos = const [],
+  }) {
     final lineas = respuesta.trimRight().split('\n');
     final candidatas = lineas.where(
       (linea) => linea.trimLeft().startsWith(_marca),
@@ -54,12 +78,40 @@ Para proponer valor_rueda, la persona debe indicar explícitamente qué pilar qu
     } on FormatException {
       return (mensaje: mensaje, accion: null);
     }
-    if (json is! Map<String, dynamic> || json.length != 3) {
+    if (json is! Map<String, dynamic>) {
       return (mensaje: mensaje, accion: null);
     }
     final destino = json['destino'];
     final texto = json['texto'];
-    if (destino is! String || texto is! String || texto.trim().isEmpty) {
+    if (json['tipo'] == 'avance_objetivo') {
+      final valor = json['valor'];
+      final objetivo = objetivos
+          .where((o) => o.id == destino && !o.completado)
+          .firstOrNull;
+      if (json.length == 4 &&
+          objetivo != null &&
+          valor is int &&
+          valor >= 0 &&
+          valor <= 10 &&
+          texto is String &&
+          texto.length <= 240) {
+        return (
+          mensaje: mensaje,
+          accion: AccionAgora._(
+            TipoAccionAgora.avanceObjetivo,
+            objetivo.id,
+            texto.trim(),
+            valor: valor,
+            objetivo: objetivo,
+          ),
+        );
+      }
+      return (mensaje: mensaje, accion: null);
+    }
+    if (json.length != 3 ||
+        destino is! String ||
+        texto is! String ||
+        texto.trim().isEmpty) {
       return (mensaje: mensaje, accion: null);
     }
     final tipo = switch (json['tipo']) {
@@ -87,6 +139,7 @@ Para proponer valor_rueda, la persona debe indicar explícitamente qué pilar qu
     TipoAccionAgora.valorRueda => 'Actualizar $destino a $texto/10',
     TipoAccionAgora.tarea =>
       'Crear tarea · ${TasksService.cuadrantesSincronizados[destino]}',
+    TipoAccionAgora.avanceObjetivo => 'Registrar avance en ${objetivo!.nombre}',
   };
 
   Future<void> guardar({required bool Function() cuentaVigente}) async {
@@ -121,6 +174,25 @@ Para proponer valor_rueda, la persona debe indicar explícitamente qué pilar qu
         await TasksService.instance.cargar();
         if (!cuentaVigente()) throw StateError('La sesión cambió.');
         await TasksService.instance.agregar(texto, destino);
+      case TipoAccionAgora.avanceObjetivo:
+        if (!cuentaVigente()) throw StateError('La sesión cambió.');
+        await HerramientasService.modificar((datos) {
+          if (!cuentaVigente()) throw StateError('La sesión cambió.');
+          final hoy = DateTime.now();
+          final indice = datos.objetivosRueda.indexWhere(
+            (o) => o.id == destino,
+          );
+          if (!datos.puedeCrearRuedaObjetivos(hoy) || indice < 0) {
+            throw StateError('El objetivo ya no está disponible.');
+          }
+          final actual = datos.objetivosRueda[indice];
+          if (actual.meta != objetivo!.meta) {
+            throw StateError('La meta cambió. Vuelve a proponer el avance.');
+          }
+          datos.objetivosRueda[indice] = actual.registrarAvance(
+            AvanceObjetivo(fecha: hoy, valor: valor!, nota: texto),
+          );
+        });
     }
   }
 }

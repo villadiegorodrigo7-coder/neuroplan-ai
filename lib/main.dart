@@ -12,6 +12,7 @@ import 'models/agenda_event.dart';
 import 'services/agenda_avisos.dart';
 import 'services/agenda_store.dart';
 import 'services/diario_store.dart';
+import 'services/herramientas_service.dart';
 import 'services/recordatorio_diario.dart';
 
 // NUEVO: main ahora es async e inicia Supabase
@@ -121,7 +122,10 @@ class _MainNavigationState extends State<MainNavigation>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _evaluarAviso();
+    if (state == AppLifecycleState.resumed) {
+      _evaluarAviso();
+      unawaited(HerramientasService.refrescar());
+    }
   }
 
   /// Decide qué invitación mostrar: primero los recordatorios de la Agenda
@@ -230,6 +234,7 @@ class _MainNavigationState extends State<MainNavigation>
           });
           // Al entrar a Tareas se sincroniza la matriz independiente.
           if (index == 1) TasksScreen.recargar.value++;
+          if (index == 3) unawaited(HerramientasService.refrescar());
         },
         destinations: const [
           NavigationDestination(
