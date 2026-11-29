@@ -1088,25 +1088,38 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _superficieCard(
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(top: 8),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                title: Text(objetivo.nombre),
-                subtitle: Text(objetivo.meta),
-                leading: Text('${objetivo.valor}/10',
-                  style: const TextStyle(color: _turquesa, fontWeight: FontWeight.w700)),
-                children: [
-                  for (final avance in objetivo.avances.reversed)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        '${EntradaDiario.claveFecha(avance.fecha.toLocal())} · ${avance.valor}/10',
+              child: Material(
+                type: MaterialType.transparency,
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(top: 8),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  title: Text(objetivo.nombre),
+                  subtitle: Text(objetivo.meta),
+                  leading: objetivo.valor == null ? null : Text(
+                    objetivo.avances.length > 1
+                        ? '${objetivo.avances.first.valor} → ${objetivo.valor}'
+                        : '${objetivo.valor}/10',
+                    style: const TextStyle(color: _turquesa, fontWeight: FontWeight.w700),
+                  ),
+                  children: [
+                    if (objetivo.completado)
+                      const ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.check_circle_outline_rounded),
+                        title: Text('Meta cumplida'),
                       ),
-                      subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
-                    ),
-                ],
+                    for (final avance in objetivo.avances.reversed)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          '${EntradaDiario.claveFecha(avance.fecha.toLocal())} · ${avance.valor}/10',
+                        ),
+                        subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

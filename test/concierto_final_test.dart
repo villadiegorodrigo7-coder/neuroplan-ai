@@ -7,6 +7,7 @@ import 'package:neuroplan_ai/models/productividad_data.dart';
 import 'package:neuroplan_ai/models/objetivo_rueda.dart';
 import 'package:neuroplan_ai/screens/chat_screen.dart';
 import 'package:neuroplan_ai/screens/concierto_final_screen.dart';
+import 'package:neuroplan_ai/screens/mi_pulso_screen.dart';
 import 'package:neuroplan_ai/services/herramientas_service.dart';
 import 'package:neuroplan_ai/services/concierto_final_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -155,7 +156,28 @@ void main() {
 Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   final ciclo = CicloNeuroplan(id: 'ciclo-visual', fechaInicio: '2025-01-01');
-  await HerramientasService.guardar(HerramientasData(ciclos: [ciclo]));
+  await HerramientasService.guardar(
+    HerramientasData(
+      ciclos: [ciclo],
+      objetivosRueda: [
+        ObjetivoRueda(
+          id: 'lectura',
+          nombre: 'Lectura',
+          meta: 'Leer un libro',
+          fechaMeta: '2025-01-30',
+          completadoEn: DateTime(2025, 1, 22),
+          avances: [
+            AvanceObjetivo(fecha: DateTime(2025, 1, 2), valor: 2, nota: ''),
+            AvanceObjetivo(
+              fecha: DateTime(2025, 1, 22),
+              valor: 10,
+              nota: 'Libro terminado',
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
   final snapshot = await ConciertoFinalService.preparar(cicloId: ciclo.id);
 
   await tester.pumpWidget(
@@ -176,6 +198,8 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpAndSettle();
 
   final cerrar = find.text('Cerrar mi ciclo');
+  await tester.scrollUntilVisible(find.text('2 → 10'), 250);
+  expect(find.text('2 → 10'), findsOneWidget);
   await tester.scrollUntilVisible(cerrar, 250);
   await tester.pumpAndSettle();
   await tester.ensureVisible(cerrar);
@@ -188,4 +212,20 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   final datos = await HerramientasService.cargar();
   expect(datos.ciclos.single.tieneConciertoCerrado, isTrue);
   expect(find.text('Abrir recorrido'), findsOneWidget);
+
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(const MaterialApp(home: MiPulsoScreen()));
+  await tester.pumpAndSettle();
+  final archivo = find.text('Ciclo del 2025-01-01');
+  await tester.scrollUntilVisible(
+    archivo,
+    220,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(archivo);
+  await tester.pumpAndSettle();
+  await tester.tap(archivo);
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.text('2 → 10'), 250);
+  expect(find.text('2 → 10'), findsOneWidget);
 }

@@ -5,6 +5,7 @@ class ObjetivoRueda {
     required this.meta,
     required this.fechaMeta,
     List<AvanceObjetivo> avances = const [],
+    this.completadoEn,
   }) : avances = List.unmodifiable(avances);
 
   final String id;
@@ -12,6 +13,21 @@ class ObjetivoRueda {
   final String meta;
   final String fechaMeta;
   final List<AvanceObjetivo> avances;
+  final DateTime? completadoEn;
+
+  bool get completado => completadoEn != null;
+
+  ObjetivoRueda completar(DateTime fecha) {
+    if (completado || valor != 10) return this;
+    return ObjetivoRueda(
+      id: id,
+      nombre: nombre,
+      meta: meta,
+      fechaMeta: fechaMeta,
+      avances: avances,
+      completadoEn: fecha,
+    );
+  }
 
   int? get valor => avances.lastOrNull?.valor;
 
@@ -20,6 +36,8 @@ class ObjetivoRueda {
     'nombre': nombre,
     'meta': meta,
     'fechaMeta': fechaMeta,
+    if (completadoEn != null)
+      'completadoEn': completadoEn!.toUtc().toIso8601String(),
     'avances': avances.map((avance) => avance.toJson()).toList(),
   };
 
@@ -28,6 +46,7 @@ class ObjetivoRueda {
     nombre: json['nombre'] as String,
     meta: json['meta'] as String,
     fechaMeta: json['fechaMeta'] as String,
+    completadoEn: DateTime.tryParse(json['completadoEn'] as String? ?? ''),
     avances: (json['avances'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(AvanceObjetivo.fromJson)

@@ -1156,11 +1156,13 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                         color: Color(0xFF8CEBFF),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Toca para ampliar y editar',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.82),
+                      Flexible(
+                        child: Text(
+                          'Toca para ampliar y editar',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.82),
+                          ),
                         ),
                       ),
                     ],

@@ -190,6 +190,7 @@ class ConciertoFinalSnapshot {
           'Describe el avance sin asumir que un 10 confirma el logro de la meta.');
       for (final objetivo in objetivosDelPeriodo.take(20)) {
         salida.writeln('- ${objetivo.nombre} · Meta: ${objetivo.meta}');
+        if (objetivo.completado) salida.writeln('  Meta cumplida según confirmación de la persona.');
         for (final avance in objetivo.avances.reversed.take(5)) {
           final fecha = EntradaDiario.claveFecha(avance.fecha.toLocal());
           salida.writeln('  $fecha · ${avance.valor}/10 · ${avance.nota}');
@@ -492,13 +493,18 @@ class ConciertoFinalService {
         final fecha = _clave(avance.fecha.toLocal());
         return fecha.compareTo(desde) >= 0 && fecha.compareTo(hasta) <= 0;
       }).toList()..sort((a, b) => a.fecha.compareTo(b.fecha));
-      if (avances.isEmpty) continue;
+      final cierre = objetivo.completadoEn;
+      final fechaCierre = cierre == null ? null : _clave(cierre.toLocal());
+      final confirmadoEnPeriodo = fechaCierre != null &&
+          fechaCierre.compareTo(desde) >= 0 && fechaCierre.compareTo(hasta) <= 0;
+      if (avances.isEmpty && !confirmadoEnPeriodo) continue;
       objetivosDelPeriodo.add(ObjetivoRueda(
         id: objetivo.id,
         nombre: objetivo.nombre,
         meta: objetivo.meta,
         fechaMeta: objetivo.fechaMeta,
         avances: avances,
+        completadoEn: confirmadoEnPeriodo ? cierre : null,
       ));
     }
 

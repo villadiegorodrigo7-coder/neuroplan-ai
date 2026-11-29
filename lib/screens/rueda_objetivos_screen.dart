@@ -149,6 +149,37 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
       ),
     );
     if (nuevo == null || !mounted) return;
+    await _guardarObjetivo(nuevo);
+  }
+
+  Future<void> _confirmarMeta(ObjetivoRueda objetivo) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Cumpliste tu meta?'),
+        content: Text(objetivo.meta),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Seguir trabajando'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sí, cumplí mi meta'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmar == true) {
+      await _guardarObjetivo(objetivo, confirmarMeta: true);
+    }
+  }
+
+  Future<void> _guardarObjetivo(
+    ObjetivoRueda nuevo, {
+    bool confirmarMeta = false,
+  }) async {
+    if (_guardando) return;
     setState(() => _guardando = true);
     try {
       final datos = await HerramientasService.cargar();
@@ -156,10 +187,19 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
       final indice = datos.objetivosRueda.indexWhere(
         (item) => item.id == nuevo.id,
       );
-      if (indice < 0) {
+      if (confirmarMeta) {
+        if (indice < 0) return;
+        final actual = datos.objetivosRueda[indice];
+        if (actual.meta != nuevo.meta) return;
+        final completado = actual.completar(DateTime.now());
+        if (identical(actual, completado)) return;
+        datos.objetivosRueda[indice] = completado;
+      } else if (indice < 0) {
         datos.objetivosRueda.add(nuevo);
-      } else {
+      } else if (!datos.objetivosRueda[indice].completado) {
         datos.objetivosRueda[indice] = nuevo;
+      } else {
+        return;
       }
       await HerramientasService.guardar(datos);
       if (mounted) setState(() => _datos = Future.value(datos));
@@ -305,7 +345,9 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Revisar el ${objetivo.fechaMeta}',
+            objetivo.completado
+                ? 'Meta cumplida el ${EntradaDiario.claveFecha(objetivo.completadoEn!.toLocal())}'
+                : 'Revisar el ${objetivo.fechaMeta}',
             style: tema.textTheme.bodySmall,
           ),
           if (objetivo.avances.isEmpty)
@@ -318,16 +360,22 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(_valor(avance)),
             ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _guardando
-                  ? null
-                  : () => _editar(objetivo: objetivo, color: color),
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Editar o registrar avance'),
+          if (!objetivo.completado)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _guardando
+                    ? null
+                    : () => _editar(objetivo: objetivo, color: color),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Editar o registrar avance'),
+              ),
             ),
-          ),
+          if (!objetivo.completado && valor == 10)
+            FilledButton.tonal(
+              onPressed: _guardando ? null : () => _confirmarMeta(objetivo),
+              child: const Text('Confirmar meta cumplida'),
+            ),
         ],
       ),
     );
@@ -352,7 +400,10 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
               child: Text('Disponible desde el día 16 del método.'),
             );
           }
-          final objetivos = datos.objetivosRueda;
+          final objetivos = datos.objetivosRueda
+              .where((o) => !o.completado)
+              .toList();
+          final logrados = datos.objetivosRueda.where((o) => o.completado);
           final colores = List.generate(
             objetivos.length,
             (indice) => coloresRueda[indice % coloresRueda.length],
@@ -385,6 +436,16 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                       const SizedBox(height: 12),
                       for (var i = 0; i < objetivos.length; i++)
                         _filaObjetivo(objetivos[i], colores[i]),
+                      if (logrados.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Objetivos logrados',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final objetivo in logrados)
+                          _filaObjetivo(objetivo, const Color(0xFF77E5A5)),
+                      ],
                     ],
                   ),
                 ),

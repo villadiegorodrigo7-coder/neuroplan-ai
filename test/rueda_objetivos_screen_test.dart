@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neuroplan_ai/models/productividad_data.dart';
+import 'package:neuroplan_ai/models/objetivo_rueda.dart';
 import 'package:neuroplan_ai/models/entrada_diario.dart';
 import 'package:neuroplan_ai/screens/rueda_objetivos_screen.dart';
 import 'package:neuroplan_ai/services/herramientas_service.dart';
@@ -69,5 +70,43 @@ void main() {
     expect(objetivo.nombre, 'Inglés');
     expect(objetivo.meta, 'Completar cuatro conversaciones.');
     expect(objetivo.valor, isNull);
+
+    datos.objetivosRueda.add(
+      ObjetivoRueda(
+        id: 'canto',
+        nombre: 'Canto',
+        meta: 'Cantar en público',
+        fechaMeta: objetivo.fechaMeta,
+        avances: [AvanceObjetivo(fecha: DateTime.now(), valor: 10, nota: '')],
+      ),
+    );
+    await HerramientasService.guardar(datos);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const MaterialApp(home: RuedaObjetivosScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Objetivos logrados'), findsNothing);
+    await tester.ensureVisible(find.text('Canto'));
+    await tester.tap(find.text('Canto'));
+    await tester.pumpAndSettle();
+    final confirmar = find.text('Confirmar meta cumplida');
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(confirmar);
+    await tester.pumpAndSettle();
+    await tester.tap(confirmar);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Seguir trabajando'));
+    await tester.pumpAndSettle();
+    expect(
+      (await HerramientasService.cargar()).objetivosRueda.last.completado,
+      isFalse,
+    );
+    await tester.tap(confirmar);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí, cumplí mi meta'));
+    await tester.pumpAndSettle();
+    expect(find.text('Objetivos logrados'), findsOneWidget);
+    final actualizados = await HerramientasService.cargar();
+    expect(actualizados.objetivosRueda.last.completado, isTrue);
   });
 }
