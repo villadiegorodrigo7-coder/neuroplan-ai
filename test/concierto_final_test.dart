@@ -204,12 +204,19 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpAndSettle();
 
   final cerrar = find.text('Cerrar mi ciclo');
+  expect(cerrar.hitTestable(), findsOneWidget);
+  expect(find.text('Reflexionar con Ágora').hitTestable(), findsOneWidget);
   await tester.scrollUntilVisible(find.text('2 → 10'), 250);
   expect(find.text('2 → 10'), findsOneWidget);
-  await tester.scrollUntilVisible(cerrar, 250);
+  expect(find.text('Libro terminado'), findsOneWidget);
+  expect(find.text('Meta cumplida'), findsOneWidget);
+  final objetivo = find.text('Lectura');
+  await tester.ensureVisible(objetivo);
   await tester.pumpAndSettle();
-  await tester.ensureVisible(cerrar);
+  await tester.tap(objetivo);
   await tester.pumpAndSettle();
+  expect(find.text('2 ene · 2/10'), findsOneWidget);
+  expect(cerrar.hitTestable(), findsOneWidget);
   await tester.tap(cerrar);
   await tester.pumpAndSettle();
   await tester.tap(find.text('Sí, cerrar ciclo'));

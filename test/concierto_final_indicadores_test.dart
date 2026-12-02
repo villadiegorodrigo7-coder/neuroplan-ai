@@ -222,6 +222,8 @@ void main() {
       findsOneWidget);
     expect(find.text('Vista previa'), findsOneWidget);
     expect(find.text('Reflexionar con Ágora'), findsNothing);
+    expect(find.text('Cerrar mi ciclo'), findsNothing);
+    expect(find.text('Cierre disponible el 1 dic'), findsOneWidget);
     expect(find.textContaining('por vivir'), findsOneWidget);
     final desplegar = find.byKey(const ValueKey('concierto-toggle-partitura'));
     await tester.ensureVisible(desplegar);
@@ -273,7 +275,7 @@ void main() {
       theme: ThemeData.dark(),
       home: ConciertoFinalScreen(snapshot: snapshot),
     ));
-    expect(find.text('Cada día tiene su propio color.'), findsOneWidget);
+    expect(find.text('Explorar mis días'), findsOneWidget);
     // El nuevo recorrido abre el último día: seleccionamos el primero.
     final desplegar = find.byKey(const ValueKey('concierto-toggle-partitura'));
     await tester.ensureVisible(desplegar);

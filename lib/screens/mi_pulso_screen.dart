@@ -576,7 +576,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
         ]),
         const SizedBox(height: 8),
-        Text('Día $_diasTranscurridos de $_duracionCiclo. Mira los indicadores que llevas registrados. No finaliza ni modifica tu ciclo.',
+        Text('Día $_diasTranscurridos de $_duracionCiclo. Consulta tus registros y los avances de tus objetivos.',
           style: const TextStyle(fontSize: 12, height: 1.4)),
         const SizedBox(height: 12),
         SizedBox(width: double.infinity, child: FilledButton.icon(
@@ -676,8 +676,8 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Tu ciclo llegó a su fin. Repasa con Ágora lo que viviste '
-            'y decide cuándo cerrar esta etapa.',
+            'Repasa tus avances del ciclo. Puedes conversar con Ágora y '
+            'elegir cuándo cerrar esta etapa.',
             style: textTheme.bodyMedium?.copyWith(
               color: scheme.onPrimaryContainer,
               height: 1.45,
@@ -699,7 +699,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
               label: Text(
                 _preparandoConcierto
                     ? 'Preparando tu recorrido…'
-                    : 'Reflexionar con Ágora',
+                    : 'Abrir Concierto Final',
               ),
             ),
           ),

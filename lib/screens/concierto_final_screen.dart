@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/entrada_diario.dart';
+import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
-import '../widgets/radar_diagnostico_painter.dart';
 import '../services/concierto_final_service.dart';
 import '../services/herramientas_service.dart';
 import 'chat_screen.dart';
@@ -39,15 +39,32 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
   Map<String, int> _valoresActualesRueda = const {};
   ConciertoFinalSnapshot get snapshot => widget.snapshot;
 
+  bool get _puedeCerrar =>
+      !snapshot.esVistaPrevia && snapshot.ciclo.puedeRealizarConciertoFinal;
+
+  String get _momentoRuedaActual {
+    if (!snapshot.ciclo.tieneConciertoCerrado) return 'Actual';
+    return snapshot.ciclo.conciertoArchivado == null
+        ? 'Fin del período'
+        : 'Al cierre';
+  }
+
   int get _diasVividos {
-    if (!snapshot.esVistaPrevia) return snapshot.ciclo.duracionDias;
-    final inicio = snapshot.ciclo.inicio;
+    final ciclo = snapshot.ciclo;
+    if (!snapshot.esVistaPrevia) return ciclo.duracionDias;
+
     final hasta = DateTime.tryParse(snapshot.fechaHasta);
-    if (inicio == null || hasta == null) return 0;
-    final primerDia = DateTime(inicio.year, inicio.month, inicio.day);
-    final ultimoDia = DateTime(hasta.year, hasta.month, hasta.day);
-    return (ultimoDia.difference(primerDia).inDays + 1)
-        .clamp(0, snapshot.ciclo.duracionDias);
+    return hasta == null
+        ? 0
+        : ciclo.diaDelCiclo(hasta).clamp(0, ciclo.duracionDias);
+  }
+
+  String _fechaBreve(DateTime fecha, {bool conAnio = false}) {
+    const meses = [
+      'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+      'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+    ];
+    return '${fecha.day} ${meses[fecha.month - 1]}${conAnio ? ' ${fecha.year}' : ''}';
   }
 
   @override
@@ -62,7 +79,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
 
   Future<void> _actualizarRuedaConfirmada() async {
     try {
-      final datos = await HerramientasService.cargar();
+      final datos = await HerramientasService.cargar(consultarNube: false);
       final diagnostico = datos.diagnosticoConversacional;
       if (!mounted || _cerrando) return;
       final actuales = <String, int>{};
@@ -79,7 +96,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
         setState(() => _valoresActualesRueda = actuales);
       }
     } catch (_) {
-      // Conserva la última Rueda confirmada si falla la lectura local o nube.
+      // Conserva la última Rueda confirmada si falla la lectura local.
     }
   }
 
@@ -179,47 +196,84 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     );
   }
 
-  Widget _portada() {
-    return Column(children: [
-      SizedBox(
-        height: 158,
-        child: Stack(alignment: Alignment.center, children: [
-          const Positioned.fill(
-            child: CustomPaint(painter: _OndasMusicalesPainter()),
-          ),
-          Container(
-            width: 116, height: 116,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFF191C39),
-              border: Border.all(color: _lila.withValues(alpha: .75)),
-              boxShadow: [
-                BoxShadow(color: _lila.withValues(alpha: .12),
-                  blurRadius: 48, spreadRadius: 5),
-              ],
-            ),
-            child: const Icon(Icons.music_note_rounded, color: _lila, size: 69),
-          ),
-        ]),
-      ),
-      const SizedBox(height: 5),
-      const Text('Tu recorrido merece escucharse',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
-          color: Colors.white)),
-      const SizedBox(height: 7),
-      Text('${snapshot.ciclo.fechaInicio}  —  ${EntradaDiario.claveFecha(snapshot.ciclo.fechaFin!)}',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: _textoTenue)),
-      const SizedBox(height: 5),
-      Text(snapshot.esVistaPrevia
-          ? 'Una historia que todavía estás escribiendo'
-          : 'Un ciclo vivido a tu propio ritmo',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: _lila)),
-    ]);
-  }
+  Widget _encabezadoCiclo() {
+    final ciclo = snapshot.ciclo;
+    final inicio = ciclo.inicio;
+    final fin = ciclo.fechaFin;
+    final periodo = inicio == null || fin == null
+        ? ciclo.fechaInicio
+        : '${_fechaBreve(inicio, conAnio: inicio.year != fin.year)} – '
+          '${_fechaBreve(fin, conAnio: true)}';
+    final estado = snapshot.esVistaPrevia
+        ? 'Vista previa'
+        : ciclo.tieneConciertoCerrado
+            ? 'Ciclo cerrado'
+            : 'Listo para cerrar';
+    final detalle = switch ((snapshot.esVistaPrevia, ciclo.tieneConciertoCerrado)) {
+      (true, _) when fin != null =>
+        'Cierre disponible el ${_fechaBreve(DateTime(fin.year, fin.month, fin.day + 1))}',
+      (_, true) => ciclo.conciertoArchivado == null
+          ? 'Recorrido reconstruido con los registros disponibles'
+          : 'Recorrido guardado al cerrar el ciclo',
+      _ => null,
+    };
 
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 3, 4, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: _lila.withValues(alpha: .16),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(Icons.music_note_rounded, color: _lila, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Concierto Final',
+                      style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(periodo, style: const TextStyle(color: _textoTenue, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 9,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: _turquesa.withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(estado, style: const TextStyle(
+                  color: _turquesa, fontSize: 12, fontWeight: FontWeight.w700,
+                )),
+              ),
+              if (detalle != null)
+                Text(detalle, style: const TextStyle(color: _textoTenue, fontSize: 12)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _estadoCompacto(String etiqueta, int cifra, Color tono,
       IconData icono) {
@@ -249,9 +303,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final desafio = colores.where((c) => c == _rosa).length;
     final futuros = colores.where((c) => c == _futuro).length;
     final sinRegistro = colores.length - bien - atencion - desafio - futuros;
+    final colorDia = colores[_diaSeleccionado];
+    final tonoDia = colorDia == _sinRegistro || colorDia == _futuro
+        ? _textoTenue
+        : colorDia;
     return Container(
       key: const ValueKey('concierto-portada-premium'),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -264,7 +322,8 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
         ],
       ),
       child: Column(children: [
-        SizedBox(height: 252, child: Stack(
+        _encabezadoCiclo(),
+        SizedBox(height: 228, child: Stack(
           alignment: Alignment.center,
           children: [
             const Positioned.fill(
@@ -275,7 +334,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             const Positioned(right: 15, bottom: 54, child: Icon(
               Icons.music_note_outlined, color: _turquesa, size: 19)),
             LayoutBuilder(builder: (context, medidas) {
-              final lado = math.min(242.0, medidas.maxWidth);
+              final lado = math.min(216.0, medidas.maxWidth);
               return GestureDetector(
                 key: const ValueKey('concierto-anillo-interactivo'),
                 behavior: HitTestBehavior.opaque,
@@ -287,9 +346,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                       painter: _AnilloConciertoPainter(
                         colores: colores, seleccionado: _diaSeleccionado)),
                     Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Text('TU RECORRIDO', style: TextStyle(
-                        fontSize: 11, letterSpacing: 2.4, color: _textoTenue)),
-                      const SizedBox(height: 5),
                       Row(mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.baseline,
                         textBaseline: TextBaseline.alphabetic, children: [
@@ -311,7 +367,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                         child: Text('Día ${_diaSeleccionado + 1}',
                           key: ValueKey(_diaSeleccionado),
                           style: TextStyle(fontSize: 10,
-                            color: colores[_diaSeleccionado])),
+                            color: tonoDia)),
                       ),
                     ]),
                   ]),
@@ -320,12 +376,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             }),
           ],
         )),
-        const SizedBox(height: 1),
-        const Text('Cada día tiene su propio color.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
-            color: Color(0xFFE4DFF8))),
-        const SizedBox(height: 15),
         Row(children: [
           _estadoCompacto('Bien', bien, _verde, Icons.spa_outlined),
           const SizedBox(width: 7),
@@ -345,6 +395,25 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
               Text('$futuros por vivir', style: const TextStyle(
                 color: _textoTenue, fontSize: 11)),
           ],
+        ),
+        const SizedBox(height: 6),
+        TextButton(
+          key: const ValueKey('concierto-toggle-partitura'),
+          onPressed: () => setState(() => _mostrarPartitura = !_mostrarPartitura),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.calendar_view_week_rounded, color: _lila, size: 18),
+              const SizedBox(width: 8),
+              Flexible(child: Text(
+                _mostrarPartitura ? 'Ocultar mis días' : 'Explorar mis días',
+                style: const TextStyle(color: _lila, fontWeight: FontWeight.w700),
+              )),
+              const SizedBox(width: 4),
+              Icon(_mostrarPartitura ? Icons.expand_less : Icons.expand_more,
+                size: 20, color: _lila),
+            ],
+          ),
         ),
       ]),
     );
@@ -879,7 +948,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               _leyendaRueda('Inicial', _lila),
               const SizedBox(width: 22),
-              _leyendaRueda('Actual', _turquesa),
+              _leyendaRueda(_momentoRuedaActual, _turquesa),
             ]),
             const SizedBox(height: 12),
             SizedBox(height: 300, width: double.infinity,
@@ -923,10 +992,10 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                 ]),
               ),
             const SizedBox(height: 14),
-            const Text('La Rueda puede actualizarse cuando tú lo decidas. '
-              'No depende del cierre de los 30 días.',
-              style: TextStyle(color: _textoTenue, fontSize: 11,
-                height: 1.4)),
+            Text(snapshot.ciclo.tieneConciertoCerrado
+                ? 'Esta comparación corresponde al recorrido archivado.'
+                : 'Puedes revisar tus valoraciones en Mi Pulso cuando quieras.',
+              style: const TextStyle(color: _textoTenue, fontSize: 11, height: 1.4)),
           ],
         ),
       ),
@@ -1004,7 +1073,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
               const Icon(Icons.arrow_forward_rounded,
                 color: _textoTenue, size: 20),
               const SizedBox(width: 7),
-              _miniRueda('Actual', actual, _turquesa,
+              _miniRueda(_momentoRuedaActual, actual, _turquesa,
                 'concierto-radar-actual'),
             ]),
             const SizedBox(height: 13),
@@ -1034,6 +1103,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
   }
 
   Future<void> _confirmarCierre() async {
+    if (!_puedeCerrar || _cerrando) return;
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1080,8 +1150,10 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final objetivos = snapshot.objetivosDelPeriodo;
     if (objetivos.isEmpty) {
       return _superficieCard(
-        child: const Text('Sin avances de objetivos registrados en este período.',
-          style: TextStyle(color: _textoTenue)),
+        child: const Text(
+          'Los avances que registres durante el ciclo aparecerán aquí.',
+          style: TextStyle(color: _textoTenue),
+        ),
       );
     }
     return Column(
@@ -1089,106 +1161,140 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
         for (final objetivo in objetivos)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _superficieCard(
-              child: Material(
-                type: MaterialType.transparency,
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(top: 8),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  title: Text(objetivo.nombre),
-                  subtitle: Text(objetivo.meta),
-                  leading: objetivo.valor == null ? null : Text(
-                    objetivo.avances.length > 1
-                        ? '${objetivo.avances.first.valor} → ${objetivo.valor}'
-                        : '${objetivo.valor}/10',
-                    style: const TextStyle(color: _turquesa, fontWeight: FontWeight.w700),
-                  ),
-                  children: [
-                    if (objetivo.completado)
-                      const ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.check_circle_outline_rounded),
-                        title: Text('Meta cumplida'),
-                      ),
-                    for (final avance in objetivo.avances.reversed)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text(
-                          '${EntradaDiario.claveFecha(avance.fecha.toLocal())} · ${avance.valor}/10',
-                        ),
-                        subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            child: _tarjetaObjetivo(objetivo),
           ),
       ],
     );
   }
 
-  Widget _pieMusical() {
-    return Column(children: [
-      SizedBox(height: 42, child: Stack(alignment: Alignment.center, children: [
-        const Positioned.fill(child: CustomPaint(
-          painter: _OndasMusicalesPainter())),
-        const Icon(Icons.music_note_rounded, color: _lila, size: 29),
-      ])),
-      const Text('Concierto Final', style: TextStyle(
-        color: _lila, fontSize: 21,
-        fontWeight: FontWeight.w800, fontStyle: FontStyle.italic)),
-      const SizedBox(height: 5),
-      Text(snapshot.esVistaPrevia
-          ? 'Disponible al culminar tus 30 días.'
-          : 'Tu recorrido está listo para escucharse.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: _textoTenue)),
-      const SizedBox(height: 9),
-      if (snapshot.ciclo.tieneConciertoCerrado)
-        Text(
-          snapshot.ciclo.conciertoArchivado == null
-              ? 'Recorrido reconstruido con los registros disponibles del período.'
-              : 'Recorrido guardado al cerrar el ciclo.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: _textoTenue),
+  Widget _tarjetaObjetivo(ObjetivoRueda objetivo) {
+    final avances = objetivo.avances;
+    final ultimo = avances.lastOrNull;
+    final nota = ultimo?.nota.trim() ?? '';
+    final varios = avances.length > 1;
+    return _superficieCard(
+      color: objetivo.completado ? _verde : _turquesa,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
+          key: ValueKey('concierto-objetivo-${objetivo.id}'),
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(top: 4),
+          shape: const RoundedRectangleBorder(),
+          collapsedShape: const RoundedRectangleBorder(),
+          iconColor: _turquesa,
+          collapsedIconColor: _textoTenue,
+          title: Text(objetivo.nombre, style: const TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w800,
+          )),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(objetivo.meta, style: const TextStyle(color: _textoTenue)),
+              if (ultimo != null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      label: varios
+                          ? 'De ${avances.first.valor} a ${ultimo.valor} de 10'
+                          : '${ultimo.valor} de 10',
+                      excludeSemantics: true,
+                      child: Text(
+                        varios ? '${avances.first.valor} → ${ultimo.valor}' : '${ultimo.valor}/10',
+                        style: const TextStyle(
+                          color: _turquesa, fontSize: 22, fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(varios ? '${avances.length} avances' : '1 avance',
+                      style: const TextStyle(color: _textoTenue, fontSize: 12)),
+                  ],
+                ),
+              ],
+              if (nota.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text(nota, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _textoTenue, height: 1.35)),
+              ],
+              if (objetivo.completado) ...[
+                const SizedBox(height: 6),
+                const Text('Meta cumplida', style: TextStyle(
+                  color: _verde, fontWeight: FontWeight.w700,
+                )),
+              ],
+            ],
+          ),
+          children: [
+            if (objetivo.completadoEn != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.check_circle_outline_rounded, color: _verde),
+                title: Text('Confirmada el ${_fechaBreve(objetivo.completadoEn!.toLocal())}'),
+              ),
+            for (final avance in avances.reversed)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: const Icon(Icons.circle, size: 8, color: _turquesa),
+                title: Text('${_fechaBreve(avance.fecha.toLocal())} · ${avance.valor}/10'),
+                subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
+              ),
+          ],
         ),
-      if (!snapshot.esVistaPrevia && !snapshot.ciclo.tieneConciertoCerrado) ...[
-        FilledButton.icon(
-          onPressed: _cerrando ? null : () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) =>
-                ChatScreen(conciertoFinalSnapshot: snapshot)),
-            );
-            if (!mounted) return;
-            final datos = await HerramientasService.cargar();
-            if (mounted && ModalRoute.of(context)?.isCurrent == true &&
-                datos.ciclos.any((ciclo) =>
-                ciclo.id == snapshot.ciclo.id && ciclo.tieneConciertoCerrado)) {
-              Navigator.of(context).pop();
-            }
-          },
-          icon: const Icon(Icons.auto_awesome_rounded),
-          label: const Text('Reflexionar con Ágora'),
-          style: FilledButton.styleFrom(
-            backgroundColor: _lila, foregroundColor: _fondo),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _cerrando ? null : _confirmarCierre,
-          icon: const Icon(Icons.check_circle_outline_rounded),
-          label: Text(_cerrando ? 'Guardando…' : 'Cerrar mi ciclo'),
-        ),
-        const SizedBox(height: 10),
-      ],
-      const Text('Un paso, un día, un compás.',
-        style: TextStyle(color: _lila,
-          fontSize: 11, fontStyle: FontStyle.italic)),
-    ]);
+      ),
+    );
   }
 
+  Future<void> _reflexionarConAgora() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatScreen(conciertoFinalSnapshot: snapshot),
+      ),
+    );
+    if (!mounted) return;
+    final datos = await HerramientasService.cargar();
+    if (mounted && ModalRoute.of(context)?.isCurrent == true &&
+        datos.ciclos.any((ciclo) =>
+            ciclo.id == snapshot.ciclo.id && ciclo.tieneConciertoCerrado)) {
+      Navigator.of(context).pop();
+    }
+  }
 
+  Widget _accionesCierre() {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _fondo,
+        border: Border(top: BorderSide(color: _lila.withValues(alpha: .20))),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        child: OverflowBar(
+          alignment: MainAxisAlignment.center,
+          overflowAlignment: OverflowBarAlignment.center,
+          spacing: 8,
+          overflowSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: _cerrando ? null : _reflexionarConAgora,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              label: const Text('Reflexionar con Ágora'),
+              style: FilledButton.styleFrom(backgroundColor: _lila, foregroundColor: _fondo),
+            ),
+            OutlinedButton.icon(
+              onPressed: _cerrando ? null : _confirmarCierre,
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: Text(_cerrando ? 'Guardando…' : 'Cerrar mi ciclo'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1203,13 +1309,8 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
         backgroundColor: _fondo,
         surfaceTintColor: Colors.transparent,
-        actions: [
-          Padding(padding: const EdgeInsets.only(right: 16),
-            child: Center(child: Text(snapshot.esVistaPrevia
-                ? 'Vista previa' : 'Concierto Final',
-              style: const TextStyle(color: _lila, fontSize: 12)))),
-        ],
       ),
+      bottomNavigationBar: _puedeCerrar ? _accionesCierre() : null,
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -1223,28 +1324,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           padding: const EdgeInsets.fromLTRB(13, 7, 13, 31),
           children: [
             _anillo(colores),
-            const SizedBox(height: 7),
-            InkWell(
-              key: const ValueKey('concierto-toggle-partitura'),
-              borderRadius: BorderRadius.circular(13),
-              onTap: () => setState(() =>
-                _mostrarPartitura = !_mostrarPartitura),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9, vertical: 11),
-                child: Row(children: [
-                  const Icon(Icons.queue_music_rounded,
-                    color: _lila, size: 17),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('Explorar mis días',
-                    style: TextStyle(fontSize: 12,
-                      fontWeight: FontWeight.w700))),
-                  Icon(_mostrarPartitura ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                    size: 20, color: _lila),
-                ]),
-              ),
-            ),
             AnimatedSize(
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeInOut,
@@ -1252,6 +1331,12 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                   ? _partitura(colores, diarios)
                   : const SizedBox.shrink(),
             ),
+            _titulo('Rueda de Objetivos',
+              subtitulo: 'Avances registrados durante este ciclo',
+              icono: Icons.track_changes_rounded),
+            _objetivosDelPeriodo(),
+            const SizedBox(height: 10),
+            _transformacion(),
             InkWell(
               key: const ValueKey('concierto-toggle-ritmo'),
               borderRadius: BorderRadius.circular(14),
@@ -1286,14 +1371,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             _acciones(),
             _titulo('Hábitos', icono: Icons.spa_outlined),
             _cultivando(),
-            const SizedBox(height: 18),
-            _transformacion(),
-            _titulo('Rueda de Objetivos',
-              subtitulo: 'Avances registrados durante este ciclo',
-              icono: Icons.track_changes_rounded),
-            _objetivosDelPeriodo(),
-            const SizedBox(height: 19),
-            _pieMusical(),
           ],
         )),
       ),
@@ -1302,42 +1379,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
 
 
 
-}
-
-/// Portada: ondas y estrellas dibujadas, sin recursos externos.
-class _OndasMusicalesPainter extends CustomPainter {
-  const _OndasMusicalesPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (var i = 0; i < 6; i++) {
-      final y = size.height * (.40 + i * .038);
-      final ruta = Path()
-        ..moveTo(0, y)
-        ..cubicTo(size.width * .25, y - 90,
-          size.width * .35, y + 83,
-          size.width * .53, y - 9)
-        ..cubicTo(size.width * .75, y - 85,
-          size.width * .78, y - 48,
-          size.width, y + 5);
-      canvas.drawPath(ruta, Paint()
-        ..color = const Color(0xFFB395F8).withValues(alpha: .28 - i * .025)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1);
-    }
-    const estrellas = <Offset>[
-      Offset(.12, .19), Offset(.24, .72), Offset(.38, .19),
-      Offset(.68, .25), Offset(.86, .76), Offset(.93, .19),
-      Offset(.52, .87), Offset(.08, .80),
-    ];
-    for (final p in estrellas) {
-      canvas.drawCircle(Offset(p.dx * size.width, p.dy * size.height),
-        2, Paint()..color = const Color(0xFFB395F8).withValues(alpha: .75));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _OndasMusicalesPainter oldDelegate) => false;
 }
 
 class _AnilloConciertoPainter extends CustomPainter {
