@@ -135,6 +135,17 @@ void main() {
       throwsStateError,
     );
     expect((await HerramientasService.cargar()).objetivosRueda.single.valor, 2);
+    await HerramientasService.modificar<void>((datos) {
+      datos.cicloActivo!.objetivosPausados.add(ingles.id);
+    });
+    await expectLater(
+      registrar.guardar(cuentaVigente: () => true),
+      throwsStateError,
+    );
+    expect((await HerramientasService.cargar()).objetivosRueda.single.valor, 2);
+    await HerramientasService.modificar<void>((datos) {
+      datos.cicloActivo!.objetivosPausados.remove(ingles.id);
+    });
     await registrar.guardar(cuentaVigente: () => true);
     final actualizado =
         (await HerramientasService.cargar()).objetivosRueda.single;

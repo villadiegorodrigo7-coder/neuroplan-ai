@@ -172,6 +172,8 @@ class CicloNeuroplan {
   final String id;
   final String fechaInicio;
   final int duracionDias;
+  final Set<String> objetivosPausados;
+  final String primerPaso;
   bool conciertoFinalCompletado;
   Map<String, dynamic>? conciertoArchivado;
 
@@ -183,10 +185,13 @@ class CicloNeuroplan {
     required this.id,
     required this.fechaInicio,
     this.duracionDias = 30,
+    Iterable<String> objetivosPausados = const [],
+    this.primerPaso = '',
     this.conciertoFinalCompletado = false,
     this.conciertoArchivado,
     this.estado = 'activo',
-  }) : assert(duracionDias > 0);
+  })  : objetivosPausados = Set.of(objetivosPausados),
+        assert(duracionDias > 0);
 
   DateTime? get inicio => DateTime.tryParse(fechaInicio);
 
@@ -225,6 +230,9 @@ class CicloNeuroplan {
         'id': id,
         'fechaInicio': fechaInicio,
         'duracionDias': duracionDias,
+        if (objetivosPausados.isNotEmpty)
+          'objetivosPausados': {for (final id in objetivosPausados) id: true},
+        if (primerPaso.isNotEmpty) 'primerPaso': primerPaso,
         'conciertoFinalCompletado': conciertoFinalCompletado,
         if (conciertoArchivado != null) 'conciertoArchivado': conciertoArchivado,
         'estado': estado,
@@ -235,6 +243,12 @@ class CicloNeuroplan {
         id: (json['id'] ?? '').toString(),
         fechaInicio: (json['fechaInicio'] ?? '').toString(),
         duracionDias: (json['duracionDias'] as num?)?.toInt() ?? 30,
+        objetivosPausados: [
+          if (json['objetivosPausados'] case final Map pausados)
+            for (final id in pausados.keys.whereType<String>())
+              if (pausados[id] == true) id,
+        ],
+        primerPaso: json['primerPaso'] is String ? json['primerPaso'] as String : '',
         conciertoFinalCompletado: json['conciertoFinalCompletado'] == true,
         conciertoArchivado: json['conciertoArchivado'] as Map<String, dynamic>?,
         estado: (json['estado'] ?? 'activo').toString(),

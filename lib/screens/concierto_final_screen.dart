@@ -42,7 +42,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
   bool get _puedeCerrar =>
       !snapshot.esVistaPrevia && snapshot.ciclo.puedeRealizarConciertoFinal;
 
+  String get _momentoRuedaInicial =>
+      snapshot.comparacionDelCiclo ? 'Punto de partida' : 'Inicial';
+
   String get _momentoRuedaActual {
+    if (snapshot.comparacionDelCiclo) {
+      return snapshot.esVistaPrevia ? 'Hasta hoy' : 'Fin del período';
+    }
     if (!snapshot.ciclo.tieneConciertoCerrado) return 'Actual';
     return snapshot.ciclo.conciertoArchivado == null
         ? 'Fin del período'
@@ -72,7 +78,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     super.initState();
     _diaSeleccionado = _diasVividos > 0 ? _diasVividos - 1 : 0;
     _valoresActualesRueda = Map.of(snapshot.valoresRuedaActual);
-    if (!snapshot.ciclo.tieneConciertoCerrado) {
+    if (snapshot.esVistaPrevia) {
       HerramientasService.cambios.addListener(_actualizarRuedaConfirmada);
     }
   }
@@ -81,14 +87,15 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     try {
       final datos = await HerramientasService.cargar(consultarNube: false);
       final diagnostico = datos.diagnosticoConversacional;
-      if (!mounted || _cerrando) return;
-      final actuales = <String, int>{};
-      if (diagnostico?.confirmado == true) {
-        for (final pilar in pilaresRuedaVida) {
-          final valor = diagnostico!.valoresConfirmados[pilar];
-          if (valor != null && valor >= 0 && valor <= 10) {
-            actuales[pilar] = valor;
-          }
+      if (!mounted || diagnostico == null || !diagnostico.confirmado ||
+          EntradaDiario.claveFecha(DateTime.now()) != snapshot.fechaHasta) {
+        return;
+      }
+      final actuales = Map.of(snapshot.valoresRuedaActual);
+      for (final pilar in pilaresRuedaVida) {
+        final valor = diagnostico.valoresConfirmados[pilar];
+        if (valor != null && valor >= 0 && valor <= 10) {
+          actuales[pilar] = valor;
         }
       }
       if (actuales.length != _valoresActualesRueda.length ||
@@ -942,12 +949,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             const Text('Tu Rueda de la Vida', style: TextStyle(
               fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
             const SizedBox(height: 5),
-            const Text('Dos momentos de tus valoraciones confirmadas',
-              style: TextStyle(color: _textoTenue, fontSize: 12)),
+            Text(snapshot.comparacionDelCiclo
+                ? 'Compara la primera valoración disponible para el ciclo y la última del período.'
+                : 'Dos momentos de tus valoraciones confirmadas',
+              style: const TextStyle(color: _textoTenue, fontSize: 12)),
             const SizedBox(height: 17),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _leyendaRueda('Inicial', _lila),
-              const SizedBox(width: 22),
+            Wrap(alignment: WrapAlignment.center, spacing: 22, runSpacing: 6, children: [
+              _leyendaRueda(_momentoRuedaInicial, _lila),
               _leyendaRueda(_momentoRuedaActual, _turquesa),
             ]),
             const SizedBox(height: 12),
@@ -1067,7 +1075,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           const SizedBox(height: 11),
           if (hayValores) ...[
             Row(children: [
-              _miniRueda('Inicial', inicial, _lila,
+              _miniRueda(_momentoRuedaInicial, inicial, _lila,
                 'concierto-radar-inicial'),
               const SizedBox(width: 7),
               const Icon(Icons.arrow_forward_rounded,
@@ -1081,7 +1089,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
               comparables.isEmpty
                 ? 'Sin valores suficientes para comparar'
                 : modificados.isEmpty
-                  ? '${comparables.length} dimensiones · sin nuevas valoraciones'
+                  ? '${comparables.length} dimensiones · sin cambio de puntuación'
                   : '${modificados.length} dimensiones con cambios registrados',
               key: const ValueKey('concierto-resumen-ruedas'),
               textAlign: TextAlign.center,
@@ -1094,9 +1102,10 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                 style: TextStyle(fontSize: 10, color: _textoTenue)),
             ],
           ] else
-            const Text('No hay dimensiones confirmadas. Revisa tu '
-              'diagnóstico inicial en Mi Pulso.',
-              style: TextStyle(fontSize: 11, color: _textoTenue)),
+            Text(snapshot.esVistaPrevia
+                ? 'No hay dimensiones confirmadas. Revisa tu diagnóstico inicial en Mi Pulso.'
+                : 'Sin valoraciones fechadas hasta el final del período.',
+              style: const TextStyle(fontSize: 11, color: _textoTenue)),
         ]),
       ),
     );
@@ -1171,7 +1180,10 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final avances = objetivo.avances;
     final ultimo = avances.lastOrNull;
     final nota = ultimo?.nota.trim() ?? '';
-    final varios = avances.length > 1;
+    final valorAnterior = snapshot.puntosDePartidaObjetivos[objetivo.id];
+    final partida = valorAnterior ?? avances.firstOrNull?.valor;
+    final valor = ultimo?.valor ?? valorAnterior;
+    final comparar = ultimo != null && (valorAnterior != null || avances.length > 1);
     return _superficieCard(
       color: objetivo.completado ? _verde : _turquesa,
       child: Material(
@@ -1191,7 +1203,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(objetivo.meta, style: const TextStyle(color: _textoTenue)),
-              if (ultimo != null) ...[
+              if (valor != null) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
@@ -1199,18 +1211,16 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Semantics(
-                      label: varios
-                          ? 'De ${avances.first.valor} a ${ultimo.valor} de 10'
-                          : '${ultimo.valor} de 10',
+                      label: comparar ? 'De $partida a $valor de 10' : '$valor de 10',
                       excludeSemantics: true,
                       child: Text(
-                        varios ? '${avances.first.valor} → ${ultimo.valor}' : '${ultimo.valor}/10',
+                        comparar ? '$partida → $valor' : '$valor/10',
                         style: const TextStyle(
                           color: _turquesa, fontSize: 22, fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                    Text(varios ? '${avances.length} avances' : '1 avance',
+                    Text(avances.length == 1 ? '1 avance' : '${avances.length} avances',
                       style: const TextStyle(color: _textoTenue, fontSize: 12)),
                   ],
                 ),
@@ -1242,6 +1252,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                 leading: const Icon(Icons.circle, size: 8, color: _turquesa),
                 title: Text('${_fechaBreve(avance.fecha.toLocal())} · ${avance.valor}/10'),
                 subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
+              ),
+            if (valorAnterior != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: const Icon(Icons.flag_outlined, size: 16, color: _textoTenue),
+                title: Text('Punto de partida · $valorAnterior/10'),
               ),
           ],
         ),

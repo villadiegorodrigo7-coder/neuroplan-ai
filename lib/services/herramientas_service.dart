@@ -46,6 +46,22 @@ class HerramientasData {
         ciclo.tieneContextoDeConcierto(ahora),
   );
 
+  CicloNeuroplan? get cicloActivo =>
+      ciclos.reversed.where((ciclo) => ciclo.estado == 'activo').firstOrNull;
+
+  CicloNeuroplan? get cicloVisible => cicloActivo ?? ciclos.lastOrNull;
+
+  bool objetivoPausado(String id) =>
+      cicloVisible?.objetivosPausados.contains(id) ?? false;
+
+  Iterable<ObjetivoRueda> get objetivosEnCurso {
+    final pausados = cicloVisible?.objetivosPausados;
+    return objetivosRueda.where(
+      (objetivo) =>
+          !objetivo.completado && !(pausados?.contains(objetivo.id) ?? false),
+    );
+  }
+
   MatrizEisenhower get matrizEisenhower => matriz;
   set matrizEisenhower(MatrizEisenhower value) => matriz = value;
   Seguimiento30Dias get seguimiento30Dias => seguimiento;
@@ -515,16 +531,14 @@ class HerramientasService {
     });
   }
 
-  static CicloNeuroplan? cicloActivo(HerramientasData data) => data
-      .ciclos
-      .reversed
-      .where((ciclo) => ciclo.estado == 'activo')
-      .firstOrNull;
+  static CicloNeuroplan? cicloActivo(HerramientasData data) => data.cicloActivo;
 
   /// Se llama al confirmar expresamente el comienzo de un ciclo.
   static Future<CicloNeuroplan> iniciarCiclo({
     int duracionDias = 30,
     String? despuesDe,
+    Set<String> objetivosPausados = const {},
+    String primerPaso = '',
   }) => modificar((data) {
     if (duracionDias < 1) {
       throw ArgumentError.value(
@@ -553,6 +567,13 @@ class HerramientasService {
       id: 'ciclo_$id',
       fechaInicio: fecha,
       duracionDias: duracionDias,
+      objetivosPausados: data.objetivosRueda
+          .where(
+            (objetivo) =>
+                !objetivo.completado && objetivosPausados.contains(objetivo.id),
+          )
+          .map((objetivo) => objetivo.id),
+      primerPaso: primerPaso.trim(),
     );
     data.ciclos.add(ciclo);
     return ciclo;

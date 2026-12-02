@@ -48,7 +48,10 @@ class RecorridoPilar {
         if (b.tipo == 'inicio' && a.tipo != 'inicio') return 1;
         return a.id.compareTo(b.id);
       });
-      final valores = registros.where((registro) => registro.valor != null);
+      final valores = registros.where((registro) {
+        final valor = registro.valor;
+        return valor != null && valor >= 0 && valor <= 10;
+      });
       final antes = valores.where(
         (registro) =>
             EntradaDiario.claveFecha(registro.fecha.toLocal())

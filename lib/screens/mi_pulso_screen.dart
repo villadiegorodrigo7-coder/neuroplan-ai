@@ -16,6 +16,7 @@ import '../services/historial_rueda_service.dart';
 import '../services/tasks_service.dart';
 import '../widgets/estilo_rueda.dart';
 import '../widgets/panel_cuenta.dart';
+import '../widgets/plan_siguiente_ciclo_dialog.dart';
 import '../widgets/pulso_painter.dart';
 import '../widgets/radar_diagnostico_painter.dart';
 import 'concierto_final_screen.dart';
@@ -161,12 +162,6 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
     }
   }
 
-  CicloNeuroplan? _cicloVisible(HerramientasData data) {
-    final activo = HerramientasService.cicloActivo(data);
-    if (activo != null) return activo;
-    return data.ciclos.isEmpty ? null : data.ciclos.last;
-  }
-
   bool get _cicloFinalizado =>
       _cicloActual?.estado == 'cerrado' &&
       (_cicloActual?.conciertoFinalCompletado ?? false);
@@ -182,7 +177,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   }
 
   void _aplicarHerramientas(HerramientasData data) {
-    final ciclo = _cicloVisible(data);
+    final ciclo = data.cicloVisible;
     final inicio = ciclo?.inicio;
     _herramientas = data;
     _cicloActual = inicio == null ? null : ciclo;
@@ -526,6 +521,12 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                 valueColor: const AlwaysStoppedAnimation(Color(0xFFFFA94D)),
               ),
             ),
+            if (!_cicloFinalizado && ciclo.primerPaso.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text('Tu primer paso', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(ciclo.primerPaso, style: Theme.of(context).textTheme.bodyMedium),
+            ],
           ],
         ],
       ),
@@ -710,33 +711,26 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
 
   Future<void> _confirmarSiguienteCiclo() async {
     final anterior = _cicloActual;
-    if (anterior == null || !anterior.tieneConciertoCerrado || _iniciandoCiclo) return;
+    final datos = _herramientas;
+    if (anterior == null || !anterior.tieneConciertoCerrado ||
+        datos == null || _iniciandoCiclo) {
+      return;
+    }
 
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Comenzar un nuevo ciclo'),
-        content: const Text(
-          'Hoy será el día 1 de un nuevo ciclo de 30 días. Tu concierto '
-          'queda en Conciertos anteriores y tus objetivos abiertos siguen disponibles.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Todavía no'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Comenzar hoy'),
-          ),
-        ],
-      ),
+    final plan = await mostrarPlanSiguienteCiclo(
+      context,
+      anterior: anterior,
+      objetivos: datos.objetivosRueda,
     );
-    if (!mounted || confirmar != true || _iniciandoCiclo) return;
+    if (!mounted || plan == null || _iniciandoCiclo) return;
 
     setState(() => _iniciandoCiclo = true);
     try {
-      await HerramientasService.iniciarCiclo(despuesDe: anterior.id);
+      await HerramientasService.iniciarCiclo(
+        despuesDe: anterior.id,
+        objetivosPausados: plan.objetivosPausados,
+        primerPaso: plan.primerPaso,
+      );
       await _actualizarHerramientas();
     } catch (_) {
       if (!mounted) return;

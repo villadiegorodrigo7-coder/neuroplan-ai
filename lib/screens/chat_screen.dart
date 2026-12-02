@@ -23,6 +23,7 @@ import '../services/voice_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/agora_constellation_painter.dart';
 import '../widgets/agora_immersive_voice.dart';
+import '../widgets/plan_siguiente_ciclo_dialog.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.conciertoFinalSnapshot, this.onExit});
@@ -413,11 +414,12 @@ class _ChatScreenState extends State<ChatScreen>
         return;
       }
       final data = await HerramientasService.cargar();
-      final activo = HerramientasService.cicloActivo(data);
+      final anterior = data.ciclos.lastOrNull;
       if (mounted) {
         setState(() {
-          _proponerInicioCiclo = activo == null;
-          _esPrimerCiclo = data.ciclos.isEmpty;
+          _proponerInicioCiclo = data.cicloActivo == null &&
+              (anterior == null || anterior.tieneConciertoCerrado);
+          _esPrimerCiclo = anterior == null;
         });
       }
     } catch (_) {
@@ -429,7 +431,26 @@ class _ChatScreenState extends State<ChatScreen>
     if (_iniciandoCiclo || !_proponerInicioCiclo) return;
     setState(() => _iniciandoCiclo = true);
     try {
-      final ciclo = await HerramientasService.iniciarCiclo(duracionDias: 30);
+      final datos = await HerramientasService.cargar();
+      if (!mounted) return;
+      if (datos.cicloActivo != null) {
+        setState(() => _proponerInicioCiclo = false);
+        return;
+      }
+      final anterior = datos.ciclos.lastOrNull;
+      final plan = anterior == null
+          ? null
+          : await mostrarPlanSiguienteCiclo(
+              context,
+              anterior: anterior,
+              objetivos: datos.objetivosRueda,
+            );
+      if (!mounted || (anterior != null && plan == null)) return;
+      final ciclo = await HerramientasService.iniciarCiclo(
+        despuesDe: anterior?.id,
+        objetivosPausados: plan?.objetivosPausados ?? const {},
+        primerPaso: plan?.primerPaso ?? '',
+      );
       if (!mounted) return;
       final fecha = ciclo.inicio;
       final fechaTexto = fecha == null
@@ -438,27 +459,27 @@ class _ChatScreenState extends State<ChatScreen>
       final conv = _current;
       setState(() {
         _proponerInicioCiclo = false;
-        _iniciandoCiclo = false;
         if (conv != null) {
           conv.messages.add(
             ChatMessageData(
               role: 'model',
               content:
-                  '${_esPrimerCiclo ? 'Tu primer ciclo' : 'Tu nuevo ciclo'} de NEUROPLAN ha comenzado el $fechaTexto y tendrá una duración de 30 días. No se trata de hacerlo todo perfecto: vamos a observar tu tiempo, tu energía y aquello que quieras transformar, un día a la vez.',
+                  '${anterior == null ? 'Tu primer ciclo' : 'Tu nuevo ciclo'} de NEUROPLAN ha comenzado el $fechaTexto y tendrá una duración de 30 días. No se trata de hacerlo todo perfecto: vamos a observar tu tiempo, tu energía y aquello que quieras transformar, un día a la vez.',
             ),
           );
         }
       });
       await _persist();
       _scrollToBottom();
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _iniciandoCiclo = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('No pude iniciar el ciclo. Inténtalo de nuevo.'),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _iniciandoCiclo = false);
     }
   }
 
@@ -879,7 +900,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (!mounted || auth.currentUser?.id != cuenta) return;
     final objetivos = _permiteAcciones(conv) &&
             datos.puedeCrearRuedaObjetivos(DateTime.now())
-        ? datos.objetivosRueda.where((o) => !o.completado).take(20).toList()
+        ? datos.objetivosEnCurso.take(20).toList()
         : const <ObjetivoRueda>[];
     final contexto = await _construirContextoUsuario(
       conv, datos, objetivos: objetivos,
@@ -1056,10 +1077,8 @@ class _ChatScreenState extends State<ChatScreen>
         'No cierres el ciclo, no propongas empezar otro y no presentes esta conversación como examen. '
         'Primero escucha qué quiere mirar la persona. Ayúdala a interpretar el ciclo concreto de 30 días '
         'con sus indicadores registrados, sus decisiones, cambios, pausas y aprendizajes. '
-        'La Rueda de la Vida es una referencia transversal y permanente de sus pilares de bienestar: '
-        'no pertenece a este ciclo ni necesita una segunda Rueda al cerrarlo. Si hay historial '
-        'confirmado de un pilar y la persona lo considera relevante, puedes usarlo como contexto '
-        'longitudinal, sin presentarlo como resultado obligatorio de estos 30 días. '
+        'La Rueda de la Vida acompaña a la persona durante varios ciclos. Usa sus valoraciones '
+        'fechadas para mostrar los cambios dentro del período cuando sea pertinente. '
         'No pidas una reevaluación automática de la Rueda, no conviertas las notas en números '
         'ni infieras sus puntuaciones a partir de energía, hábitos, tareas o semáforos. '
         'Haz como máximo una pregunta por turno. Diferencia datos registrados, '
@@ -1125,17 +1144,33 @@ class _ChatScreenState extends State<ChatScreen>
         // La conversación puede continuar con la rueda confirmada del dispositivo.
       }
     }
-    if (_cicloDeConcierto(conversacionActual) == null &&
-        data.objetivosRueda.isNotEmpty) {
-      partes.add(
-        'Objetivos que la persona fijó. Úsalos cuando sean pertinentes y no supongas avances:\n'
-        '${data.objetivosRueda.take(20).map((objetivo) {
-          final nota = objetivo.avances.lastOrNull?.nota ?? '';
-          return '- ${objetivo.nombre}: ${objetivo.meta} · revisar el ${objetivo.fechaMeta}'
-              ' · ${objetivo.valor == null ? 'por valorar' : '${objetivo.valor}/10'}'
-              '${nota.isEmpty ? '' : ' · Última nota: $nota'}';
-        }).join('\n')}',
-      );
+    if (_cicloDeConcierto(conversacionActual) == null) {
+      final primerPaso = data.cicloActivo?.primerPaso ?? '';
+      if (primerPaso.isNotEmpty) {
+        partes.add(
+          'Primer paso elegido por la persona para este ciclo: ${_recortar(primerPaso)}. '
+          'Puedes retomarlo si la conversación trata de su plan.',
+        );
+      }
+      if (data.objetivosRueda.isNotEmpty) {
+        final porPrioridad = [
+          ...data.objetivosEnCurso,
+          ...data.objetivosRueda.where((o) => o.completado || data.objetivoPausado(o.id)),
+        ];
+        partes.add(
+          'Objetivos elegidos por la persona. Usa la última nota si resulta pertinente. '
+          'Deja que ella decida cuándo retomar los objetivos en pausa.\n'
+          '${porPrioridad.take(20).map((objetivo) {
+            final nota = objetivo.avances.lastOrNull?.nota ?? '';
+            final estado = objetivo.completado
+                ? 'meta cumplida'
+                : data.objetivoPausado(objetivo.id) ? 'en pausa este ciclo' : 'en curso';
+            return '- ${objetivo.nombre}: ${objetivo.meta} · $estado · revisar el ${objetivo.fechaMeta}'
+                ' · ${objetivo.valor == null ? 'por valorar' : '${objetivo.valor}/10'}'
+                '${nota.isEmpty ? '' : ' · Última nota: ${_recortar(nota)}'}';
+          }).join('\n')}',
+        );
+      }
     }
     if (_permiteAcciones(conversacionActual)) {
       partes.add(AccionAgora.instrucciones);

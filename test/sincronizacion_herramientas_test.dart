@@ -153,6 +153,26 @@ void main() {
       expect(nube.datos.diagnostico?.confirmado, isTrue);
       expect(nube.datos.objetivosRueda.single.avances, hasLength(3));
 
+      final siguiente = await HerramientasService.iniciarCiclo(
+        despuesDe: 'primer-ciclo',
+        objetivosPausados: {'ingles'},
+        primerPaso: 'Revisar el tiempo de práctica',
+      );
+      expect(nube.datos.cicloActivo?.id, siguiente.id);
+      expect(
+        nube.datos.cicloActivo?.primerPaso,
+        'Revisar el tiempo de práctica',
+      );
+      expect(nube.datos.objetivosEnCurso, isEmpty);
+      expect(nube.datos.objetivosRueda.single.avances, hasLength(3));
+
+      final repetido = await HerramientasService.iniciarCiclo(
+        despuesDe: 'primer-ciclo',
+      );
+      expect(repetido.id, siguiente.id);
+      expect(nube.datos.cicloActivo?.objetivosPausados, {'ingles'});
+      expect(nube.datos.ciclos, hasLength(2));
+
       // Una primera escritura crea la fila sin sustituir otra que se haya
       // creado al mismo tiempo.
       nube.existe = false;

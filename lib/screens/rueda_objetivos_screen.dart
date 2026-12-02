@@ -200,45 +200,57 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
     ObjetivoRueda nuevo, {
     bool confirmarMeta = false,
     ObjetivoRueda? anterior,
-  }) async {
+  }) => _guardarCambio((datos) {
+    if (!mounted || !datos.puedeCrearRuedaObjetivos(DateTime.now())) return;
+    if (datos.objetivoPausado(nuevo.id)) {
+      throw StateError('El objetivo está en pausa.');
+    }
+    final indice = datos.objetivosRueda.indexWhere(
+      (item) => item.id == nuevo.id,
+    );
+    if (indice < 0) {
+      if (!confirmarMeta && anterior == null) {
+        datos.objetivosRueda.add(nuevo);
+      }
+      return;
+    }
+    final actual = datos.objetivosRueda[indice];
+    if (confirmarMeta) {
+      if (actual.meta == nuevo.meta) {
+        datos.objetivosRueda[indice] = actual.completar(DateTime.now());
+      }
+      return;
+    }
+    if (actual.completado || anterior == null) return;
+    final avances = [
+      ...actual.avances,
+      ...nuevo.avances.skip(anterior.avances.length),
+    ]..sort((a, b) => a.fecha.compareTo(b.fecha));
+    datos.objetivosRueda[indice] = ObjetivoRueda(
+      id: actual.id,
+      nombre: nuevo.nombre == anterior.nombre ? actual.nombre : nuevo.nombre,
+      meta: nuevo.meta == anterior.meta ? actual.meta : nuevo.meta,
+      fechaMeta: nuevo.fechaMeta == anterior.fechaMeta
+          ? actual.fechaMeta
+          : nuevo.fechaMeta,
+      avances: avances,
+    );
+  });
+
+  Future<void> _retomarObjetivo(String id, String cicloId) =>
+      _guardarCambio((datos) {
+        final ciclo = datos.cicloActivo;
+        if (ciclo == null || ciclo.id != cicloId) {
+          throw StateError('El ciclo activo cambió.');
+        }
+        ciclo.objetivosPausados.remove(id);
+      });
+
+  Future<void> _guardarCambio(void Function(HerramientasData) cambio) async {
     if (_guardando) return;
     setState(() => _guardando = true);
     try {
-      await HerramientasService.modificar<void>((datos) {
-        if (!mounted || !datos.puedeCrearRuedaObjetivos(DateTime.now())) return;
-        final indice = datos.objetivosRueda.indexWhere(
-          (item) => item.id == nuevo.id,
-        );
-        if (indice < 0) {
-          if (!confirmarMeta && anterior == null) {
-            datos.objetivosRueda.add(nuevo);
-          }
-          return;
-        }
-        final actual = datos.objetivosRueda[indice];
-        if (confirmarMeta) {
-          if (actual.meta == nuevo.meta) {
-            datos.objetivosRueda[indice] = actual.completar(DateTime.now());
-          }
-          return;
-        }
-        if (actual.completado || anterior == null) return;
-        final avances = [
-          ...actual.avances,
-          ...nuevo.avances.skip(anterior.avances.length),
-        ]..sort((a, b) => a.fecha.compareTo(b.fecha));
-        datos.objetivosRueda[indice] = ObjetivoRueda(
-          id: actual.id,
-          nombre: nuevo.nombre == anterior.nombre
-              ? actual.nombre
-              : nuevo.nombre,
-          meta: nuevo.meta == anterior.meta ? actual.meta : nuevo.meta,
-          fechaMeta: nuevo.fechaMeta == anterior.fechaMeta
-              ? actual.fechaMeta
-              : nuevo.fechaMeta,
-          avances: avances,
-        );
-      });
+      await HerramientasService.modificar(cambio);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -318,7 +330,12 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
     );
   }
 
-  Widget _filaObjetivo(ObjetivoRueda objetivo, Color color) {
+  Widget _filaObjetivo(
+    ObjetivoRueda objetivo,
+    Color color, {
+    bool pausado = false,
+    String? cicloParaRetomar,
+  }) {
     final valor = objetivo.valor;
     final tema = Theme.of(context);
     return Card(
@@ -383,6 +400,8 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
           Text(
             objetivo.completado
                 ? 'Meta cumplida el ${EntradaDiario.claveFecha(objetivo.completadoEn!.toLocal())}'
+                : pausado
+                ? 'En pausa este ciclo'
                 : 'Revisar el ${objetivo.fechaMeta}',
             style: tema.textTheme.bodySmall,
           ),
@@ -396,7 +415,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(_valor(avance)),
             ),
-          if (!objetivo.completado)
+          if (!objetivo.completado && !pausado)
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
@@ -407,10 +426,21 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                 label: const Text('Editar o registrar avance'),
               ),
             ),
-          if (!objetivo.completado && valor == 10)
+          if (!objetivo.completado && !pausado && valor == 10)
             FilledButton.tonal(
               onPressed: _guardando ? null : () => _confirmarMeta(objetivo),
               child: const Text('Confirmar meta cumplida'),
+            ),
+          if (pausado && cicloParaRetomar != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _guardando
+                    ? null
+                    : () => _retomarObjetivo(objetivo.id, cicloParaRetomar),
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: const Text('Retomar en este ciclo'),
+              ),
             ),
         ],
       ),
@@ -436,9 +466,10 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
               child: Text('Disponible desde el día 16 del método.'),
             );
           }
-          final objetivos = datos.objetivosRueda
-              .where((o) => !o.completado)
-              .toList();
+          final objetivos = datos.objetivosEnCurso.toList();
+          final pausados = datos.objetivosRueda.where(
+            (o) => !o.completado && datos.objetivoPausado(o.id),
+          );
           final logrados = datos.objetivosRueda.where((o) => o.completado);
           final colores = List.generate(
             objetivos.length,
@@ -472,6 +503,21 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                       const SizedBox(height: 12),
                       for (var i = 0; i < objetivos.length; i++)
                         _filaObjetivo(objetivos[i], colores[i]),
+                      if (pausados.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Objetivos en pausa',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final objetivo in pausados)
+                          _filaObjetivo(
+                            objetivo,
+                            Theme.of(context).colorScheme.onSurfaceVariant,
+                            pausado: true,
+                            cicloParaRetomar: datos.cicloActivo?.id,
+                          ),
+                      ],
                       if (logrados.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(

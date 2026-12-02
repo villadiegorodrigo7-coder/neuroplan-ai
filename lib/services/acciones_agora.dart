@@ -182,7 +182,9 @@ $_marca {"tipo":"avance_objetivo","destino":"id_del_objetivo","valor":6,"texto":
           final indice = datos.objetivosRueda.indexWhere(
             (o) => o.id == destino,
           );
-          if (!datos.puedeCrearRuedaObjetivos(hoy) || indice < 0) {
+          if (!datos.puedeCrearRuedaObjetivos(hoy) ||
+              indice < 0 ||
+              datos.objetivoPausado(destino)) {
             throw StateError('El objetivo ya no está disponible.');
           }
           final actual = datos.objetivosRueda[indice];

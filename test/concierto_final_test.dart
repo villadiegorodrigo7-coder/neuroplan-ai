@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neuroplan_ai/models/chat_conversation.dart';
 import 'package:neuroplan_ai/models/productividad_data.dart';
 import 'package:neuroplan_ai/models/objetivo_rueda.dart';
+import 'package:neuroplan_ai/models/registro_rueda.dart';
 import 'package:neuroplan_ai/screens/chat_screen.dart';
 import 'package:neuroplan_ai/screens/concierto_final_screen.dart';
 import 'package:neuroplan_ai/screens/mi_pulso_screen.dart';
@@ -46,6 +47,39 @@ void main() {
     );
     SharedPreferences.setMockInitialValues({
       'chat_conversations': jsonEncode([conversacion.toJson()]),
+      'historial_rueda': jsonEncode([
+        RegistroRueda(
+          id: 'inicio:Familia',
+          pilar: 'Familia',
+          tipo: 'inicio',
+          fecha: DateTime(2024, 11, 1),
+          valor: 2,
+        ).toJson(),
+        RegistroRueda(
+          id: 'familia-previo',
+          pilar: 'Familia',
+          tipo: 'valoracion',
+          fecha: DateTime(2024, 12, 31),
+          valor: 3,
+          cicloId: 'ciclo-anterior',
+        ).toJson(),
+        RegistroRueda(
+          id: 'familia-fin',
+          pilar: 'Familia',
+          tipo: 'valoracion',
+          fecha: DateTime(2025, 1, 30, 23, 59),
+          valor: 4,
+          cicloId: ciclo.id,
+        ).toJson(),
+        RegistroRueda(
+          id: 'familia-tarde',
+          pilar: 'Familia',
+          tipo: 'valoracion',
+          fecha: DateTime(2025, 1, 31),
+          valor: 8,
+          cicloId: ciclo.id,
+        ).toJson(),
+      ]),
     });
 
     await tester.runAsync(() async {
@@ -60,18 +94,18 @@ void main() {
               fechaMeta: '2025-03-01',
               avances: [
                 AvanceObjetivo(
-                  fecha: DateTime(2024, 12, 31),
+                  fecha: DateTime(2024, 12, 29),
                   valor: 1,
                   nota: '',
                 ),
                 AvanceObjetivo(
-                  fecha: DateTime(2025, 1, 1),
-                  valor: 2,
+                  fecha: DateTime(2024, 12, 31),
+                  valor: 5,
                   nota: 'Primer ensayo',
                 ),
                 AvanceObjetivo(
                   fecha: DateTime(2025, 1, 30),
-                  valor: 6,
+                  valor: 7,
                   nota: 'Ensayo del cierre',
                 ),
                 AvanceObjetivo(
@@ -84,11 +118,19 @@ void main() {
           ],
           diagnostico: DiagnosticoConversacional(
             confirmado: true,
-            valoresConfirmados: {'Familia': 4},
+            valoresConfirmados: {'Familia': 8, 'Salud': 9},
           ),
         ),
       );
     });
+
+    final preparado = await ConciertoFinalService.preparar(cicloId: ciclo.id);
+    expect(preparado.valoresRuedaInicial, {'Familia': 3});
+    expect(preparado.valoresRuedaActual, {'Familia': 4});
+    expect(
+      preparado.contextoParaAgora,
+      contains('Valor registrado antes del ciclo: 5/10'),
+    );
 
     await tester.binding.setSurfaceSize(const Size(360, 680));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -126,15 +168,17 @@ void main() {
     expect(guardado.ciclos.single.conciertoFinalCompletado, isTrue);
     expect(guardado.ciclos.single.conciertoArchivado, isNotNull);
 
-    guardado.diagnosticoConversacional!.valoresConfirmados['Familia'] = 8;
+    guardado.diagnosticoConversacional!.valoresConfirmados['Familia'] = 10;
     guardado.objetivosRueda.clear();
     await HerramientasService.guardar(guardado);
     final reabierto = await ConciertoFinalService.preparar(cicloId: ciclo.id);
     expect(reabierto.ciclo.tieneConciertoCerrado, isTrue);
-    expect(reabierto.valoresRuedaActual['Familia'], 4);
+    expect(reabierto.comparacionDelCiclo, isTrue);
+    expect(reabierto.valoresRuedaInicial, {'Familia': 3});
+    expect(reabierto.valoresRuedaActual, {'Familia': 4});
+    expect(reabierto.puntosDePartidaObjetivos, {'voz': 5});
     expect(reabierto.objetivosDelPeriodo.single.avances.map((a) => a.valor), [
-      2,
-      6,
+      7,
     ]);
     expect(
       reabierto.objetivosDelPeriodo.single.avances.last.nota,
@@ -150,7 +194,61 @@ void main() {
     );
     expect(cerrar, findsNothing);
     await _probarCierreVisual(tester);
+    await _probarInicioDesdeAgora(tester);
   });
+}
+
+Future<void> _probarInicioDesdeAgora(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  Future<void> avanzarTransicion() async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
+  final diagnostico = ChatConversation(
+    id: 'diagnostico-previo',
+    title: 'Diagnóstico inicial',
+    createdAt: DateTime(2025, 1, 1),
+    diagnosticoCompleto: true,
+    messages: [
+      ChatMessageData(role: 'model', content: 'Terminamos el diagnóstico.'),
+    ],
+  );
+  SharedPreferences.setMockInitialValues({
+    'chat_conversations': jsonEncode([diagnostico.toJson()]),
+  });
+  await HerramientasService.guardar(
+    HerramientasData(
+      ciclos: [
+        CicloNeuroplan(
+          id: 'cerrado',
+          fechaInicio: '2025-01-01',
+          estado: 'cerrado',
+          conciertoFinalCompletado: true,
+        ),
+      ],
+    ),
+  );
+  await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+  await avanzarTransicion();
+  final empezar = find.text('Comenzar un nuevo ciclo');
+  await tester.tap(empezar);
+  await avanzarTransicion();
+  await tester.tap(find.text('Todavía no'));
+  await avanzarTransicion();
+  expect((await HerramientasService.cargar()).cicloActivo, isNull);
+
+  await tester.tap(empezar);
+  await avanzarTransicion();
+  await tester.enterText(
+    find.byKey(const ValueKey('plan-ciclo-primer-paso')),
+    'Revisar mis objetivos',
+  );
+  await tester.tap(find.text('Comenzar hoy'));
+  await avanzarTransicion();
+  final datos = await HerramientasService.cargar();
+  expect(datos.ciclos, hasLength(2));
+  expect(datos.cicloActivo?.primerPaso, 'Revisar mis objetivos');
 }
 
 Future<void> _probarCierreVisual(WidgetTester tester) async {
@@ -167,13 +265,19 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
           fechaMeta: '2025-05-10',
         ),
         ObjetivoRueda(
+          id: 'guitarra',
+          nombre: 'Guitarra',
+          meta: 'Practicar un acorde nuevo',
+          fechaMeta: '2025-05-10',
+        ),
+        ObjetivoRueda(
           id: 'lectura',
           nombre: 'Lectura',
           meta: 'Leer un libro',
           fechaMeta: '2025-01-30',
           completadoEn: DateTime(2025, 1, 22),
           avances: [
-            AvanceObjetivo(fecha: DateTime(2025, 1, 2), valor: 2, nota: ''),
+            AvanceObjetivo(fecha: DateTime(2024, 12, 31), valor: 2, nota: ''),
             AvanceObjetivo(
               fecha: DateTime(2025, 1, 22),
               valor: 10,
@@ -215,7 +319,8 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(objetivo);
   await tester.pumpAndSettle();
-  expect(find.text('2 ene · 2/10'), findsOneWidget);
+  expect(find.text('Punto de partida · 2/10'), findsOneWidget);
+  expect(find.text('1 avance'), findsOneWidget);
   expect(cerrar.hitTestable(), findsOneWidget);
   await tester.tap(cerrar);
   await tester.pumpAndSettle();
@@ -260,6 +365,14 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
 
   await tester.tap(empezar);
   await tester.pumpAndSettle();
+  final piano = find.byKey(const ValueKey('plan-ciclo-objetivo-piano'));
+  await tester.tap(piano);
+  await tester.pumpAndSettle();
+  expect(tester.widget<CheckboxListTile>(piano).value, isFalse);
+  final paso = find.byKey(const ValueKey('plan-ciclo-primer-paso'));
+  await tester.ensureVisible(paso);
+  await tester.enterText(paso, 'Practicar guitarra el sábado');
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Comenzar hoy'));
   await tester.pumpAndSettle();
   final siguiente = await HerramientasService.cargar();
@@ -267,14 +380,29 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   expect(siguiente.ciclos.first.tieneConciertoCerrado, isTrue);
   expect(siguiente.ciclos.first.conciertoArchivado, isNotNull);
   expect(siguiente.ciclos.last.diaDelCiclo(DateTime.now()), 1);
+  expect(siguiente.ciclos.last.primerPaso, 'Practicar guitarra el sábado');
+  expect(siguiente.ciclos.last.objetivosPausados, {'piano'});
+  expect(siguiente.objetivosEnCurso.single.nombre, 'Guitarra');
   expect(
     siguiente.objetivosRueda.where((o) => o.completado).single.nombre,
     'Lectura',
   );
-  expect(
-    siguiente.objetivosRueda.where((o) => !o.completado).single.nombre,
-    'Piano',
-  );
   expect(siguiente.puedeCrearRuedaObjetivos(DateTime.now()), isTrue);
   expect(find.text('Comenzar un nuevo ciclo'), findsNothing);
+
+  final rueda = find.text('Rueda de Objetivos');
+  await tester.ensureVisible(rueda);
+  await tester.tap(rueda);
+  await tester.pumpAndSettle();
+  final objetivoPausado = find.text('Piano');
+  await tester.scrollUntilVisible(objetivoPausado, 180);
+  await tester.tap(objetivoPausado);
+  await tester.pumpAndSettle();
+  final retomar = find.text('Retomar en este ciclo');
+  await tester.ensureVisible(retomar);
+  await tester.tap(retomar);
+  await tester.pumpAndSettle();
+  final retomado = await HerramientasService.cargar();
+  expect(retomado.objetivoPausado('piano'), isFalse);
+  expect(retomado.objetivosEnCurso.map((o) => o.nombre), ['Piano', 'Guitarra']);
 }

@@ -21,14 +21,16 @@ class ConciertoFinalSnapshot {
   final CicloNeuroplan ciclo;
   final List<RecorridoPilar> recorridoRueda;
   final List<ObjetivoRueda> objetivosDelPeriodo;
+  final Map<String, int> puntosDePartidaObjetivos;
   /// Vista de seguimiento: no habilita reflexión ni cierre definitivo.
   final bool esVistaPrevia;
   final String fechaHasta;
   /// Únicamente dimensiones confirmadas; no incorpora propuestas de Ágora.
   final Map<String, int> valoresRuedaInicial;
-  /// Valoraciones actualmente confirmadas por la persona, independientes
-  /// de los límites temporales del ciclo.
+  /// Últimas valoraciones disponibles hasta [fechaHasta].
   final Map<String, int> valoresRuedaActual;
+  /// Los archivos anteriores conservan su comparación con el diagnóstico.
+  final bool comparacionDelCiclo;
   /// Verdadero solo si todas las dimensiones se reconstruyeron del historial.
   final bool ruedaInicialHistorica;
   final List<EntradaDiario> diarios;
@@ -48,9 +50,11 @@ class ConciertoFinalSnapshot {
     this.fechaHasta = '',
     Map<String, int> valoresRuedaInicial = const {},
     Map<String, int> valoresRuedaActual = const {},
+    this.comparacionDelCiclo = false,
     this.ruedaInicialHistorica = false,
     List<RecorridoPilar> recorridoRueda = const [],
     List<ObjetivoRueda> objetivosDelPeriodo = const [],
+    Map<String, int> puntosDePartidaObjetivos = const {},
     required List<EntradaDiario> diarios,
     required List<Task> tareas,
     required List<AgendaOcurrenciaSnapshot> agenda,
@@ -65,6 +69,7 @@ class ConciertoFinalSnapshot {
         valoresRuedaActual = Map.unmodifiable(valoresRuedaActual),
         recorridoRueda = List.unmodifiable(recorridoRueda),
         objetivosDelPeriodo = List.unmodifiable(objetivosDelPeriodo),
+        puntosDePartidaObjetivos = Map.unmodifiable(puntosDePartidaObjetivos),
         diarios = List.unmodifiable(diarios),
         tareas = List.unmodifiable(tareas),
         agenda = List.unmodifiable(agenda),
@@ -77,8 +82,10 @@ class ConciertoFinalSnapshot {
   Map<String, dynamic> _archivar() => {
     'fechaHasta': fechaHasta,
     'objetivosDelPeriodo': objetivosDelPeriodo.map((e) => e.toJson()).toList(),
+    'puntosDePartidaObjetivos': puntosDePartidaObjetivos,
     'valoresRuedaInicial': valoresRuedaInicial,
     'valoresRuedaActual': valoresRuedaActual,
+    'comparacionDelCiclo': comparacionDelCiclo,
     'ruedaInicialHistorica': ruedaInicialHistorica,
     'diarios': diarios.map((e) => {
       'fecha': e.fecha, 'semaforo': e.semaforo,
@@ -105,8 +112,12 @@ class ConciertoFinalSnapshot {
       ciclo: ciclo,
       fechaHasta: json['fechaHasta'] as String,
       objetivosDelPeriodo: lista('objetivosDelPeriodo').map(ObjetivoRueda.fromJson).toList(),
+      puntosDePartidaObjetivos: Map<String, int>.from(
+        json['puntosDePartidaObjetivos'] as Map? ?? const {},
+      ),
       valoresRuedaInicial: Map<String, int>.from(json['valoresRuedaInicial'] as Map),
       valoresRuedaActual: Map<String, int>.from(json['valoresRuedaActual'] as Map),
+      comparacionDelCiclo: json['comparacionDelCiclo'] == true,
       ruedaInicialHistorica: json['ruedaInicialHistorica'] == true,
       diarios: lista('diarios').map(EntradaDiario.fromJson).toList(),
       tareas: lista('tareas').map(Task.fromJson).toList(),
@@ -157,16 +168,20 @@ class ConciertoFinalSnapshot {
       ..writeln('Registros de hábitos: $registrosHabitos. Evaluaciones de bloques: ${evaluaciones.length}.')
       ..writeln('Historial de actividad: ${!historialActividadesConsultado ? 'no consultado' : (historialActividadesDisponible ? 'disponible' : 'no disponible')}.');
     if (valoresRuedaInicial.isNotEmpty || valoresRuedaActual.isNotEmpty) {
-      salida.writeln('RUEDA DE LA VIDA · VISIÓN LONGITUDINAL INDEPENDIENTE DEL CICLO');
-      salida.writeln(ruedaInicialHistorica
-          ? 'La referencia inicial proviene de las primeras valoraciones históricas registradas.'
-          : 'La referencia inicial histórica está incompleta; no deduzcas cambios donde faltan antecedentes.');
+      salida.writeln('RUEDA DE LA VIDA · VALORACIONES CONFIRMADAS');
+      salida.writeln(comparacionDelCiclo
+          ? 'Compara el punto de partida disponible al comenzar, o la primera '
+            'valoración del período, con el último valor disponible hasta $fechaHasta.'
+          : 'La referencia inicial corresponde al diagnóstico registrado.');
+      if (!ruedaInicialHistorica) {
+        salida.writeln('Algunos puntos de partida faltan; describe solo los cambios confirmados.');
+      }
       for (final pilar in pilaresRuedaVida) {
         final inicial = valoresRuedaInicial[pilar];
         final actual = valoresRuedaActual[pilar];
         if (inicial == null && actual == null) continue;
-        salida.writeln('- $pilar: inicial ${inicial == null ? 'sin dato' : '$inicial/10'}, '
-            'actual confirmado ${actual == null ? 'sin dato' : '$actual/10'}.');
+        salida.writeln('- $pilar: partida ${inicial == null ? 'sin dato' : '$inicial/10'}, '
+            'última valoración ${actual == null ? 'sin dato' : '$actual/10'}.');
       }
       salida.writeln('Que no exista una valoración nueva dentro del ciclo NO significa que falte la valoración actual ni que el bienestar haya empeorado. La Rueda pertenece a la vida de la persona, no a los 30 días.');
     }
@@ -190,6 +205,10 @@ class ConciertoFinalSnapshot {
           'Describe el avance sin asumir que un 10 confirma el logro de la meta.');
       for (final objetivo in objetivosDelPeriodo.take(20)) {
         salida.writeln('- ${objetivo.nombre} · Meta: ${objetivo.meta}');
+        final puntoDePartida = puntosDePartidaObjetivos[objetivo.id];
+        if (puntoDePartida != null) {
+          salida.writeln('  Valor registrado antes del ciclo: $puntoDePartida/10.');
+        }
         if (objetivo.completado) salida.writeln('  Meta cumplida según confirmación de la persona.');
         for (final avance in objetivo.avances.reversed.take(5)) {
           final fecha = EntradaDiario.claveFecha(avance.fecha.toLocal());
@@ -432,24 +451,16 @@ class ConciertoFinalService {
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-    // La Rueda procede exclusivamente del diagnóstico confirmado.
-    // El registro de inicio por pilar preserva los valores previos a ediciones.
-    // Si el historial no es completo, los valores restantes se etiquetan
-    // como diagnóstico confirmado en vez de atribuirles una fecha inventada.
     final diagnostico = herramientas.diagnosticoConversacional;
     final confirmados = <String, int>{
-      if (!cerrado && diagnostico?.confirmado == true)
+      if (vistaPrevia && diagnostico?.confirmado == true)
         for (final pilar in pilaresRuedaVida)
           if (diagnostico!.valoresConfirmados[pilar] != null &&
               diagnostico.valoresConfirmados[pilar]! >= 0 &&
               diagnostico.valoresConfirmados[pilar]! <= 10)
             pilar: diagnostico.valoresConfirmados[pilar]!,
     };
-    // La comparación representa dos perspectivas de la misma Rueda:
-    // el primer valor registrado de cada pilar y su valoración confirmada HOY.
-    // Ninguna depende de que finalice este ciclo.
-    final iniciales = <String, int>{...confirmados};
-    final pilaresConOrigen = <String>{};
+    final iniciales = <String, int>{};
     var recorridoRueda = <RecorridoPilar>[];
     try {
       final registros = await HistorialRuedaService.cargar();
@@ -459,52 +470,44 @@ class ConciertoFinalService {
         desde: desde,
         hasta: hasta,
       );
-      // Los cierres antiguos se reconstruyen solo con valoraciones fechadas.
-      if (cerrado) {
-        final registrosAlFinal = <String, RegistroRueda>{};
-        for (final registro in registros) {
-          final valor = registro.valor;
-          if (valor == null || valor < 0 || valor > 10 ||
-              _clave(registro.fecha.toLocal()).compareTo(hasta) > 0) {
-            continue;
-          }
-          final anterior = registrosAlFinal[registro.pilar];
-          if (anterior == null || registro.fecha.isAfter(anterior.fecha)) {
-            registrosAlFinal[registro.pilar] = registro;
-            confirmados[registro.pilar] = valor;
-          }
+      for (final pilar in recorridoRueda) {
+        if (pilar.inicio?.valor case final int valor) {
+          iniciales[pilar.pilar] = valor;
         }
-      }
-      for (final pilar in confirmados.keys) {
-        final inicios = registros.where((r) =>
-            r.pilar == pilar &&
-            r.tipo == 'inicio' &&
-            (!cerrado || _clave(r.fecha.toLocal()).compareTo(hasta) <= 0) &&
-            r.valor != null &&
-            r.valor! >= 0 && r.valor! <= 10).toList()
-          ..sort((a, b) => a.fecha.compareTo(b.fecha));
-        if (inicios.isNotEmpty) {
-          iniciales[pilar] = inicios.first.valor!;
-          pilaresConOrigen.add(pilar);
+        final ultimo = pilar.ultimo?.valor ?? pilar.inicio?.valor;
+        if (ultimo != null) {
+          // La vista previa puede usar la Rueda confirmada de hoy. El cierre
+          // solo admite puntuaciones con fecha hasta el fin del período.
+          confirmados.putIfAbsent(pilar.pilar, () => ultimo);
         }
       }
     } catch (error) {
       debugPrint('No se pudo consultar el historial de la Rueda: $error');
     }
-    // Cuando no existe un punto de partida histórico, los valores se
-    // mantienen como referencia confirmada; nunca se afirma que son el pasado.
-
     final objetivosDelPeriodo = <ObjetivoRueda>[];
+    final puntosDePartidaObjetivos = <String, int>{};
     for (final objetivo in herramientas.objetivosRueda) {
-      final avances = objetivo.avances.where((avance) {
+      final ordenados = objetivo.avances.toList()
+        ..sort((a, b) => a.fecha.compareTo(b.fecha));
+      final avances = <AvanceObjetivo>[];
+      int? puntoDePartida;
+      for (final avance in ordenados) {
         final fecha = _clave(avance.fecha.toLocal());
-        return fecha.compareTo(desde) >= 0 && fecha.compareTo(hasta) <= 0;
-      }).toList()..sort((a, b) => a.fecha.compareTo(b.fecha));
+        if (fecha.compareTo(hasta) > 0) break;
+        if (fecha.compareTo(desde) < 0) {
+          puntoDePartida = avance.valor;
+        } else {
+          avances.add(avance);
+        }
+      }
       final cierre = objetivo.completadoEn;
       final fechaCierre = cierre == null ? null : _clave(cierre.toLocal());
       final confirmadoEnPeriodo = fechaCierre != null &&
           fechaCierre.compareTo(desde) >= 0 && fechaCierre.compareTo(hasta) <= 0;
       if (avances.isEmpty && !confirmadoEnPeriodo) continue;
+      if (puntoDePartida != null) {
+        puntosDePartidaObjetivos[objetivo.id] = puntoDePartida;
+      }
       objetivosDelPeriodo.add(ObjetivoRueda(
         id: objetivo.id,
         nombre: objetivo.nombre,
@@ -523,10 +526,12 @@ class ConciertoFinalService {
       fechaHasta: hasta,
       valoresRuedaInicial: iniciales,
       valoresRuedaActual: confirmados,
+      comparacionDelCiclo: true,
       ruedaInicialHistorica: iniciales.isNotEmpty &&
-          pilaresConOrigen.length == iniciales.length,
+          confirmados.keys.every(iniciales.containsKey),
       recorridoRueda: recorridoRueda,
       objetivosDelPeriodo: objetivosDelPeriodo,
+      puntosDePartidaObjetivos: puntosDePartidaObjetivos,
       diarios: diarios,
       tareas: tareas,
       agenda: agenda,
