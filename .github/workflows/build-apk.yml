@@ -39,14 +39,34 @@ jobs:
       - name: Generate NEUROPLAN Android launcher icons
         run: dart run flutter_launcher_icons
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Compilar y verificar el APK de distribución
+        if: github.ref == 'refs/heads/main'
+        env:
+          NEUROPLAN_ANDROID_KEYSTORE_BASE64: ${{ secrets.NEUROPLAN_ANDROID_KEYSTORE_BASE64 }}
+          NEUROPLAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.NEUROPLAN_ANDROID_KEYSTORE_PASSWORD }}
+          NEUROPLAN_ANDROID_KEY_ALIAS: ${{ vars.NEUROPLAN_ANDROID_KEY_ALIAS }}
+          NEUROPLAN_ANDROID_KEY_PASSWORD: ${{ secrets.NEUROPLAN_ANDROID_KEY_PASSWORD }}
+        run: bash .github/scripts/compilar-apk-release.sh "$GITHUB_RUN_NUMBER"
 
-      - name: Guardar el APK como descargable
+      - name: Guardar el APK de distribución
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: neuroplan-ai-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Compilar un APK de pruebas
+        if: github.ref != 'refs/heads/main'
+        run: flutter build apk --debug
+
+      - name: Guardar el APK de pruebas
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroplan-ai-apk-prueba
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
 
   build-web:
     name: Compilar aplicación Web

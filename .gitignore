@@ -1,6 +1,8 @@
 # --- Seguridad: nunca subir claves ni secretos ---
 *.jks
 *.keystore
+*.p12
+*.pfx
 key.properties
 **/android/key.properties
 google-services.json
