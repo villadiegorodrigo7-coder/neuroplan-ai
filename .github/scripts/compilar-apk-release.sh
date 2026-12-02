@@ -32,9 +32,15 @@ if [[ -z "$apksigner" ]]; then
 fi
 
 apk=build/app/outputs/flutter-apk/app-release.apk
-actual_sha256="$("$apksigner" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+# Build-tools 37 informa el esquema (V2/V3) en el encabezado del firmante.
+actual_sha256="$(
+  "$apksigner" verify --print-certs "$apk" |
+    awk '/^(Signer #|V[0-9.]+ Signer).*certificate SHA-256 digest:/ {print tolower($NF)}' |
+    sort -u
+)"
 if [[ "$actual_sha256" != "$expected_sha256" ]]; then
   echo "El APK no lleva el certificado de distribución configurado." >&2
+  printf 'Esperado %s. Verificado %s.\n' "$expected_sha256" "${actual_sha256:-sin certificado}" >&2
   exit 1
 fi
 printf 'APK verificado. Certificado SHA-256 %s\n' "$actual_sha256"
