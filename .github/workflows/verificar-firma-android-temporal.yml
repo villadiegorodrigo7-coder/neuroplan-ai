@@ -1,0 +1,50 @@
+name: Verificar firma de Android
+
+on:
+  push:
+    branches: [codex/verificar-firma-android]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Preparar Flutter
+        run: flutter pub get
+      - name: Firmar dos compilaciones con una misma clave temporal
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test_dir="$(mktemp -d "$RUNNER_TEMP/neuroplan-verificacion.XXXXXX")"
+          trap 'rm -rf -- "$test_dir"' EXIT
+          export NEUROPLAN_ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$NEUROPLAN_ANDROID_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$test_dir/prueba.keystore" \
+            -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 \
+            -alias neuroplan -dname "CN=Neuroplan prueba automatizada" \
+            -storepass:env NEUROPLAN_ANDROID_KEYSTORE_PASSWORD
+          export NEUROPLAN_ANDROID_KEYSTORE_BASE64="$(base64 -w 0 "$test_dir/prueba.keystore")"
+          echo "::add-mask::$NEUROPLAN_ANDROID_KEYSTORE_BASE64"
+          aapt="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          for version in 1001 1002; do
+            bash .github/scripts/compilar-apk-release.sh "$version"
+            package="$("$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | sed -n '1p')"
+            [[ "$package" == *"name='com.neuroplan.neuroplan_ai'"* ]]
+            [[ "$package" == *"versionCode='$version'"* ]]
+            printf '%s\n' "$package"
+          done
