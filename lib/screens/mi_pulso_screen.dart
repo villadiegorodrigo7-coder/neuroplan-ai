@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class MiPulsoScreen extends StatefulWidget {
   State<MiPulsoScreen> createState() => _MiPulsoScreenState();
 }
 
-class _MiPulsoScreenState extends State<MiPulsoScreen> {
+class _MiPulsoScreenState extends State<MiPulsoScreen> with WidgetsBindingObserver {
   static const Color _sinRegistro = Color(0xFF30384D);
   DateTime _seleccionado = DateTime.now();
   bool _cargando = true;
@@ -40,6 +41,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   HerramientasData? _herramientas;
   bool _preparandoConcierto = false;
   bool _iniciandoCiclo = false;
+  Timer? _cambioDeDia;
 
   DateTime get _hoy => DateTime.now();
   int get _duracionCiclo => _cicloActual?.duracionDias ?? 30;
@@ -55,11 +57,31 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _programarCambioDeDia();
     DiarioStore.instance.addListener(_actualizar);
     TasksService.instance.addListener(_actualizar);
     AgendaStore.instance.addListener(_actualizar);
     HerramientasService.cambios.addListener(_actualizarHerramientas);
     _cargar();
+  }
+
+  void _programarCambioDeDia() {
+    _cambioDeDia?.cancel();
+    final ahora = _hoy;
+    final manana = DateTime(ahora.year, ahora.month, ahora.day + 1);
+    _cambioDeDia = Timer(manana.difference(ahora), () {
+      _actualizar();
+      _programarCambioDeDia();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _actualizar();
+      _programarCambioDeDia();
+    }
   }
 
   Future<void> _cargar() async {
@@ -200,6 +222,8 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cambioDeDia?.cancel();
     DiarioStore.instance.removeListener(_actualizar);
     TasksService.instance.removeListener(_actualizar);
     AgendaStore.instance.removeListener(_actualizar);
@@ -265,6 +289,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final listoParaCerrar = _cicloActual?.puedeRealizarConciertoFinal == true;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mi pulso'),
@@ -300,11 +325,8 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                     children: [
-                      _encabezadoPulso(scheme),
+                      _encabezadoPulso(listoParaCerrar: listoParaCerrar),
                       const SizedBox(height: 18),
-                      // La Rueda de la Vida queda al frente para que sea
-                      // visible al entrar a Mi pulso, sin tener que buscarla
-                      // debajo del seguimiento de 30 días.
                       _composicionDiagnostica(scheme),
                       const SizedBox(height: 22),
                       if (_cicloActual == null) ...[
@@ -317,11 +339,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        if (_cicloActual?.puedeRealizarConciertoFinal ==
-                            true) ...[
-                          _invitacionConciertoFinal(scheme),
-                          const SizedBox(height: 22),
-                        ] else if (_cicloActual?.puedeVerVistaPreviaConcierto(_hoy) == true) ...[
+                        if (_cicloActual?.puedeVerVistaPreviaConcierto(_hoy) == true) ...[
                           _invitacionVistaPrevia(scheme),
                           const SizedBox(height: 22),
                         ],
@@ -359,7 +377,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
     );
   }
 
-  Widget _encabezadoPulso(ColorScheme scheme) {
+  Widget _encabezadoPulso({required bool listoParaCerrar}) {
     final ciclo = _cicloActual;
     final transcurridos = _diasTranscurridos;
     final progreso = ciclo == null ? 0.0 : transcurridos / _duracionCiclo;
@@ -367,7 +385,15 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
         ? 'Un espacio para observar tu tiempo, tu energía y tus decisiones.'
         : _cicloFinalizado
         ? 'Este fue tu recorrido. Cada color conserva la memoria de tus días.'
+        : listoParaCerrar
+        ? 'Tu período terminó el ${_fechaLarga(ciclo.fechaFin!).toLowerCase()}.'
         : 'Tu ciclo está en marcha. Cada día forma parte de tu recorrido.';
+    final estado = _cicloFinalizado
+        ? 'CICLO CERRADO'
+        : listoParaCerrar ? 'LISTO PARA CERRAR' : 'CICLO ACTIVO';
+    final colorEstado = _cicloFinalizado
+        ? const Color(0xFF7BE5B7)
+        : listoParaCerrar ? const Color(0xFFB395F8) : const Color(0xFFFFC078);
     return Container(
       padding: const EdgeInsets.fromLTRB(19, 19, 19, 17),
       decoration: BoxDecoration(
@@ -438,26 +464,16 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color:
-                        (_cicloFinalizado
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFFFFA94D))
-                            .withValues(alpha: 0.13),
+                    color: colorEstado.withValues(alpha: 0.13),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(
-                      color:
-                          (_cicloFinalizado
-                                  ? const Color(0xFF34D399)
-                                  : const Color(0xFFFFA94D))
-                              .withValues(alpha: 0.35),
+                      color: colorEstado.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
-                    _cicloFinalizado ? 'CICLO COMPLETADO' : 'CICLO ACTIVO',
+                    estado,
                     style: TextStyle(
-                      color: _cicloFinalizado
-                          ? const Color(0xFF7BE5B7)
-                          : const Color(0xFFFFC078),
+                      color: colorEstado,
                       fontSize: 9,
                       letterSpacing: 0.7,
                       fontWeight: FontWeight.w800,
@@ -476,6 +492,24 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
             ),
           ),
           if (ciclo != null) ...[
+            if (listoParaCerrar) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _preparandoConcierto ? null : () => _abrirConciertoFinal(ciclo),
+                  icon: _preparandoConcierto
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.music_note_rounded),
+                  label: Text(_preparandoConcierto
+                      ? 'Preparando tu recorrido…'
+                      : 'Abrir Concierto Final'),
+                ),
+              ),
+            ],
             const SizedBox(height: 17),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -634,79 +668,6 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> {
     } finally {
       if (mounted) setState(() => _preparandoConcierto = false);
     }
-  }
-
-  Widget _invitacionConciertoFinal(ColorScheme scheme) {
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [scheme.primaryContainer, scheme.surfaceContainerHighest],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: scheme.surface,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(Icons.music_note_rounded, color: scheme.primary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Concierto Final',
-                  style: textTheme.titleLarge?.copyWith(
-                    color: scheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Repasa tus avances del ciclo. Puedes conversar con Ágora y '
-            'elegir cuándo cerrar esta etapa.',
-            style: textTheme.bodyMedium?.copyWith(
-              color: scheme.onPrimaryContainer,
-              height: 1.45,
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _preparandoConcierto
-                  ? null
-                  : () => _abrirConciertoFinal(_cicloActual!),
-              icon: _preparandoConcierto
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.arrow_forward_rounded),
-              label: Text(
-                _preparandoConcierto
-                    ? 'Preparando tu recorrido…'
-                    : 'Abrir Concierto Final',
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _confirmarSiguienteCiclo() async {

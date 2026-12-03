@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import '../models/entrada_diario.dart';
 import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
+import '../services/chat_history_service.dart';
 import '../services/concierto_final_service.dart';
 import '../services/herramientas_service.dart';
+import '../utils/fechas_breves.dart';
 import 'chat_screen.dart';
 
 /// Concierto Final: una lectura musical de registros reales.
@@ -36,6 +38,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
   bool _cerrando = false;
   bool _mostrarAcciones = false;
   bool _mostrarPartitura = false;
+  Future<bool>? _hayCharlaArchivada;
   Map<String, int> _valoresActualesRueda = const {};
   ConciertoFinalSnapshot get snapshot => widget.snapshot;
 
@@ -65,14 +68,6 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
         : ciclo.diaDelCiclo(hasta).clamp(0, ciclo.duracionDias);
   }
 
-  String _fechaBreve(DateTime fecha, {bool conAnio = false}) {
-    const meses = [
-      'ene', 'feb', 'mar', 'abr', 'may', 'jun',
-      'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
-    ];
-    return '${fecha.day} ${meses[fecha.month - 1]}${conAnio ? ' ${fecha.year}' : ''}';
-  }
-
   @override
   void initState() {
     super.initState();
@@ -80,6 +75,12 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     _valoresActualesRueda = Map.of(snapshot.valoresRuedaActual);
     if (snapshot.esVistaPrevia) {
       HerramientasService.cambios.addListener(_actualizarRuedaConfirmada);
+    }
+    if (snapshot.ciclo.tieneConciertoCerrado) {
+      final cicloId = snapshot.ciclo.id;
+      _hayCharlaArchivada = ChatHistoryService.loadConversations().then(
+        (conversaciones) => conversaciones.any((c) => c.cicloConciertoId == cicloId),
+      );
     }
   }
 
@@ -209,8 +210,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final fin = ciclo.fechaFin;
     final periodo = inicio == null || fin == null
         ? ciclo.fechaInicio
-        : '${_fechaBreve(inicio, conAnio: inicio.year != fin.year)} – '
-          '${_fechaBreve(fin, conAnio: true)}';
+        : periodoBreve(inicio, fin);
     final estado = snapshot.esVistaPrevia
         ? 'Vista previa'
         : ciclo.tieneConciertoCerrado
@@ -218,7 +218,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             : 'Listo para cerrar';
     final detalle = switch ((snapshot.esVistaPrevia, ciclo.tieneConciertoCerrado)) {
       (true, _) when fin != null =>
-        'Cierre disponible el ${_fechaBreve(DateTime(fin.year, fin.month, fin.day + 1))}',
+        'Cierre disponible el ${fechaBreve(DateTime(fin.year, fin.month, fin.day + 1))}',
       (_, true) => ciclo.conciertoArchivado == null
           ? 'Recorrido reconstruido con los registros disponibles'
           : 'Recorrido guardado al cerrar el ciclo',
@@ -1184,6 +1184,12 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final partida = valorAnterior ?? avances.firstOrNull?.valor;
     final valor = ultimo?.valor ?? valorAnterior;
     final comparar = ultimo != null && (valorAnterior != null || avances.length > 1);
+    final estado = switch (avances.length) {
+      0 => 'Sin registro nuevo',
+      1 => '1 avance',
+      _ => '${avances.length} avances',
+    };
+    final tieneDetalle = avances.isNotEmpty || valorAnterior != null || objetivo.completado;
     return _superficieCard(
       color: objetivo.completado ? _verde : _turquesa,
       child: Material(
@@ -1196,6 +1202,8 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           collapsedShape: const RoundedRectangleBorder(),
           iconColor: _turquesa,
           collapsedIconColor: _textoTenue,
+          showTrailingIcon: tieneDetalle,
+          enabled: tieneDetalle,
           title: Text(objetivo.nombre, style: const TextStyle(
             fontSize: 16, fontWeight: FontWeight.w800,
           )),
@@ -1220,10 +1228,14 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                         ),
                       ),
                     ),
-                    Text(avances.length == 1 ? '1 avance' : '${avances.length} avances',
+                    Text(estado,
                       style: const TextStyle(color: _textoTenue, fontSize: 12)),
                   ],
                 ),
+              ],
+              if (valor == null && !objetivo.completado) ...[
+                const SizedBox(height: 8),
+                const Text('Por valorar', style: TextStyle(color: _textoTenue, fontSize: 12)),
               ],
               if (nota.isNotEmpty) ...[
                 const SizedBox(height: 5),
@@ -1243,14 +1255,14 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.check_circle_outline_rounded, color: _verde),
-                title: Text('Confirmada el ${_fechaBreve(objetivo.completadoEn!.toLocal())}'),
+                title: Text('Confirmada el ${fechaBreve(objetivo.completadoEn!.toLocal())}'),
               ),
             for (final avance in avances.reversed)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 leading: const Icon(Icons.circle, size: 8, color: _turquesa),
-                title: Text('${_fechaBreve(avance.fecha.toLocal())} · ${avance.valor}/10'),
+                title: Text('${fechaBreve(avance.fecha.toLocal())} · ${avance.valor}/10'),
                 subtitle: avance.nota.isEmpty ? null : Text(avance.nota),
               ),
             if (valorAnterior != null)
@@ -1266,13 +1278,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     );
   }
 
-  Future<void> _reflexionarConAgora() async {
+  Future<void> _abrirCharlaDelCiclo() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ChatScreen(conciertoFinalSnapshot: snapshot),
       ),
     );
-    if (!mounted) return;
+    if (!mounted || snapshot.ciclo.tieneConciertoCerrado) return;
     final datos = await HerramientasService.cargar();
     if (mounted && ModalRoute.of(context)?.isCurrent == true &&
         datos.ciclos.any((ciclo) =>
@@ -1297,7 +1309,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           overflowSpacing: 8,
           children: [
             FilledButton.icon(
-              onPressed: _cerrando ? null : _reflexionarConAgora,
+              onPressed: _cerrando ? null : _abrirCharlaDelCiclo,
               icon: const Icon(Icons.auto_awesome_rounded, size: 18),
               label: const Text('Reflexionar con Ágora'),
               style: FilledButton.styleFrom(backgroundColor: _lila, foregroundColor: _fondo),
@@ -1341,6 +1353,20 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
           padding: const EdgeInsets.fromLTRB(13, 7, 13, 31),
           children: [
             _anillo(colores),
+            if (_hayCharlaArchivada != null)
+              FutureBuilder<bool>(
+                future: _hayCharlaArchivada,
+                builder: (context, estado) => estado.data == true
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: OutlinedButton.icon(
+                          onPressed: _abrirCharlaDelCiclo,
+                          icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          label: const Text('Ver charla con Ágora'),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             AnimatedSize(
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeInOut,

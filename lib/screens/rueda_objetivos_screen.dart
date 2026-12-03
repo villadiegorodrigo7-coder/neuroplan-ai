@@ -139,6 +139,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                       (valor == null && nota.trim().isNotEmpty)
                   ? null
                   : () {
+                      final ahora = DateTime.now();
                       final avances = [...?objetivo?.avances];
                       final medida = valor;
                       if (medida != null &&
@@ -146,7 +147,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                               nota.trim().isNotEmpty)) {
                         avances.add(
                           AvanceObjetivo(
-                            fecha: DateTime.now(),
+                            fecha: ahora,
                             valor: medida,
                             nota: nota.trim(),
                           ),
@@ -159,6 +160,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
                           nombre: nombre.trim(),
                           meta: meta.trim(),
                           fechaMeta: EntradaDiario.claveFecha(fecha),
+                          creadoEn: objetivo == null ? ahora : objetivo.creadoEn,
                           avances: avances,
                         ),
                       );
@@ -233,6 +235,7 @@ class _RuedaObjetivosScreenState extends State<RuedaObjetivosScreen> {
       fechaMeta: nuevo.fechaMeta == anterior.fechaMeta
           ? actual.fechaMeta
           : nuevo.fechaMeta,
+      creadoEn: actual.creadoEn,
       avances: avances,
     );
   });

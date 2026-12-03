@@ -9,6 +9,7 @@ import 'package:neuroplan_ai/models/registro_rueda.dart';
 import 'package:neuroplan_ai/screens/chat_screen.dart';
 import 'package:neuroplan_ai/screens/concierto_final_screen.dart';
 import 'package:neuroplan_ai/screens/mi_pulso_screen.dart';
+import 'package:neuroplan_ai/services/chat_history_service.dart';
 import 'package:neuroplan_ai/services/herramientas_service.dart';
 import 'package:neuroplan_ai/services/concierto_final_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,7 +33,11 @@ void main() {
   testWidgets('Cierra desde Ágora o desde el recorrido y conserva el archivo', (
     tester,
   ) async {
-    final ciclo = CicloNeuroplan(id: 'ciclo-1', fechaInicio: '2025-01-01');
+    final ciclo = CicloNeuroplan(
+      id: 'ciclo-1',
+      fechaInicio: '2025-01-01',
+      objetivosPausados: {'violin'},
+    );
     final conversacion = ChatConversation(
       id: 'concierto-1',
       title: 'Concierto Final',
@@ -87,6 +92,26 @@ void main() {
         HerramientasData(
           ciclos: [ciclo],
           objetivosRueda: [
+            ObjetivoRueda(
+              id: 'futuro',
+              nombre: 'Futuro',
+              meta: 'Empezar otra actividad',
+              fechaMeta: '2025-02-05',
+              creadoEn: DateTime(2025, 1, 31),
+            ),
+            ObjetivoRueda(
+              id: 'violin',
+              nombre: 'Violín',
+              meta: 'Practicar escalas',
+              fechaMeta: '2025-02-05',
+              avances: [
+                AvanceObjetivo(
+                  fecha: DateTime(2024, 12, 31),
+                  valor: 4,
+                  nota: '',
+                ),
+              ],
+            ),
             ObjetivoRueda(
               id: 'voz',
               nombre: 'Practicar canto',
@@ -193,9 +218,48 @@ void main() {
       findsOneWidget,
     );
     expect(cerrar, findsNothing);
+    await _probarCharlaArchivada(tester, reabierto);
     await _probarCierreVisual(tester);
     await _probarInicioDesdeAgora(tester);
   });
+}
+
+Future<void> _probarCharlaArchivada(
+  WidgetTester tester,
+  ConciertoFinalSnapshot snapshot,
+) async {
+  await tester.tap(find.byTooltip('Historial'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  const periodo = '1 ene – 30 ene 2025';
+  final historialDelCiclo = find.widgetWithText(ListTile, periodo);
+  expect(historialDelCiclo, findsOneWidget);
+  await tester.tap(historialDelCiclo);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+
+  final antes = await ChatHistoryService.loadConversations();
+  expect(antes.single.cicloConciertoId, snapshot.ciclo.id);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(
+    MaterialApp(home: ConciertoFinalScreen(snapshot: snapshot)),
+  );
+  await tester.pumpAndSettle();
+  final charla = find.text('Ver charla con Ágora');
+  await tester.scrollUntilVisible(charla, 160);
+  await tester.ensureVisible(charla);
+  await tester.tap(charla);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  expect(find.text('Reconociste tu constancia.'), findsOneWidget);
+  expect(find.text(periodo), findsOneWidget);
+  expect(find.byType(TextField), findsNothing);
+  final despues = await ChatHistoryService.loadConversations();
+  expect(despues.map((c) => c.toJson()), antes.map((c) => c.toJson()));
+
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+  expect(charla, findsOneWidget);
 }
 
 Future<void> _probarInicioDesdeAgora(WidgetTester tester) async {
@@ -263,12 +327,20 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
           nombre: 'Piano',
           meta: 'Aprender una canción',
           fechaMeta: '2025-05-10',
+          avances: [
+            AvanceObjetivo(
+              fecha: DateTime(2024, 12, 31),
+              valor: 5,
+              nota: 'Punto de partida',
+            ),
+          ],
         ),
         ObjetivoRueda(
           id: 'guitarra',
           nombre: 'Guitarra',
           meta: 'Practicar un acorde nuevo',
           fechaMeta: '2025-05-10',
+          creadoEn: DateTime(2025, 1, 17),
         ),
         ObjetivoRueda(
           id: 'lectura',
@@ -288,28 +360,25 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
       ],
     ),
   );
-  final snapshot = await ConciertoFinalService.preparar(cicloId: ciclo.id);
-
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Builder(
-        builder: (context) => TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => ConciertoFinalScreen(snapshot: snapshot),
-            ),
-          ),
-          child: const Text('Abrir recorrido'),
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.text('Abrir recorrido'));
+  await tester.pumpWidget(const MaterialApp(home: MiPulsoScreen()));
+  await tester.pumpAndSettle();
+  expect(find.text('LISTO PARA CERRAR').hitTestable(), findsOneWidget);
+  final abrir = find.text('Abrir Concierto Final');
+  expect(abrir.hitTestable(), findsOneWidget);
+  await tester.tap(abrir);
   await tester.pumpAndSettle();
 
   final cerrar = find.text('Cerrar mi ciclo');
   expect(cerrar.hitTestable(), findsOneWidget);
   expect(find.text('Reflexionar con Ágora').hitTestable(), findsOneWidget);
+  final pianoEnCierre = find.byKey(const ValueKey('concierto-objetivo-piano'));
+  await tester.scrollUntilVisible(pianoEnCierre, 180);
+  expect(
+    find.descendant(of: pianoEnCierre, matching: find.text('5/10')),
+    findsOneWidget,
+  );
+  expect(find.text('Sin registro nuevo'), findsOneWidget);
+  expect(find.text('Por valorar'), findsOneWidget);
   await tester.scrollUntilVisible(find.text('2 → 10'), 250);
   expect(find.text('2 → 10'), findsOneWidget);
   expect(find.text('Libro terminado'), findsOneWidget);
@@ -329,7 +398,7 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
 
   final datos = await HerramientasService.cargar();
   expect(datos.ciclos.single.tieneConciertoCerrado, isTrue);
-  expect(find.text('Abrir recorrido'), findsOneWidget);
+  expect(find.text('CICLO CERRADO'), findsOneWidget);
 
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(const MaterialApp(home: MiPulsoScreen()));
@@ -344,6 +413,12 @@ Future<void> _probarCierreVisual(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(archivo);
   await tester.pumpAndSettle();
+  expect(find.text('Ver charla con Ágora'), findsNothing);
+  await tester.scrollUntilVisible(pianoEnCierre, 180);
+  expect(
+    find.descendant(of: pianoEnCierre, matching: find.text('5/10')),
+    findsOneWidget,
+  );
   await tester.scrollUntilVisible(find.text('2 → 10'), 250);
   expect(find.text('2 → 10'), findsOneWidget);
 

@@ -209,6 +209,9 @@ class ConciertoFinalSnapshot {
         if (puntoDePartida != null) {
           salida.writeln('  Valor registrado antes del ciclo: $puntoDePartida/10.');
         }
+        if (objetivo.avances.isEmpty && !objetivo.completado) {
+          salida.writeln('  Objetivo en curso durante el período, sin registro nuevo.');
+        }
         if (objetivo.completado) salida.writeln('  Meta cumplida según confirmación de la persona.');
         for (final avance in objetivo.avances.reversed.take(5)) {
           final fecha = EntradaDiario.claveFecha(avance.fecha.toLocal());
@@ -504,7 +507,14 @@ class ConciertoFinalService {
       final fechaCierre = cierre == null ? null : _clave(cierre.toLocal());
       final confirmadoEnPeriodo = fechaCierre != null &&
           fechaCierre.compareTo(desde) >= 0 && fechaCierre.compareTo(hasta) <= 0;
-      if (avances.isEmpty && !confirmadoEnPeriodo) continue;
+      final abiertoAlFinal = fechaCierre == null || fechaCierre.compareTo(hasta) > 0;
+      final creadoEn = objetivo.creadoEn;
+      final existiaEnPeriodo = puntoDePartida != null ||
+          (creadoEn != null && _clave(creadoEn.toLocal()).compareTo(hasta) <= 0) ||
+          (vistaPrevia && creadoEn == null && ordenados.isEmpty);
+      final seguiaEnCurso = abiertoAlFinal && existiaEnPeriodo &&
+          !ciclo.objetivosPausados.contains(objetivo.id);
+      if (avances.isEmpty && !confirmadoEnPeriodo && !seguiaEnCurso) continue;
       if (puntoDePartida != null) {
         puntosDePartidaObjetivos[objetivo.id] = puntoDePartida;
       }
@@ -513,6 +523,7 @@ class ConciertoFinalService {
         nombre: objetivo.nombre,
         meta: objetivo.meta,
         fechaMeta: objetivo.fechaMeta,
+        creadoEn: creadoEn,
         avances: avances,
         completadoEn: confirmadoEnPeriodo ? cierre : null,
       ));

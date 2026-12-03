@@ -11,6 +11,8 @@ class ChatMessageData {
 }
 
 class ChatConversation {
+  static const marcaCicloConcierto = 'CONCIERTO_FINAL_CICLO:';
+
   final String id;
   String title;
   final DateTime createdAt;
@@ -26,6 +28,18 @@ class ChatConversation {
     List<ChatMessageData>? messages,
     this.diagnosticoCompleto = false,
   }) : messages = messages ?? [];
+
+  String? get cicloConciertoId {
+    for (final mensaje in messages) {
+      if (mensaje.role != 'system') continue;
+      final contenido = mensaje.content.trim();
+      if (contenido.startsWith(marcaCicloConcierto)) {
+        final idCiclo = contenido.substring(marcaCicloConcierto.length).trim();
+        if (idCiclo.isNotEmpty) return idCiclo;
+      }
+    }
+    return null;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

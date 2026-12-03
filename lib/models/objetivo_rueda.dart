@@ -4,6 +4,7 @@ class ObjetivoRueda {
     required this.nombre,
     required this.meta,
     required this.fechaMeta,
+    this.creadoEn,
     List<AvanceObjetivo> avances = const [],
     this.completadoEn,
   }) : avances = List.unmodifiable(avances);
@@ -12,6 +13,7 @@ class ObjetivoRueda {
   final String nombre;
   final String meta;
   final String fechaMeta;
+  final DateTime? creadoEn;
   final List<AvanceObjetivo> avances;
   final DateTime? completadoEn;
 
@@ -26,6 +28,7 @@ class ObjetivoRueda {
       nombre: nombre,
       meta: meta,
       fechaMeta: fechaMeta,
+      creadoEn: creadoEn,
       avances: [...avances, avance]..sort((a, b) => a.fecha.compareTo(b.fecha)),
     );
   }
@@ -37,6 +40,7 @@ class ObjetivoRueda {
       nombre: nombre,
       meta: meta,
       fechaMeta: fechaMeta,
+      creadoEn: creadoEn,
       avances: avances,
       completadoEn: fecha,
     );
@@ -49,6 +53,7 @@ class ObjetivoRueda {
     'nombre': nombre,
     'meta': meta,
     'fechaMeta': fechaMeta,
+    if (creadoEn != null) 'creadoEn': creadoEn!.toUtc().toIso8601String(),
     if (completadoEn != null)
       'completadoEn': completadoEn!.toUtc().toIso8601String(),
     'avances': avances.map((avance) => avance.toJson()).toList(),
@@ -59,6 +64,7 @@ class ObjetivoRueda {
     nombre: json['nombre'] as String,
     meta: json['meta'] as String,
     fechaMeta: json['fechaMeta'] as String,
+    creadoEn: DateTime.tryParse(json['creadoEn'] as String? ?? ''),
     completadoEn: DateTime.tryParse(json['completadoEn'] as String? ?? ''),
     avances: (json['avances'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()

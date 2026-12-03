@@ -21,6 +21,7 @@ import '../services/historial_rueda_service.dart';
 import '../services/tasks_service.dart';
 import '../services/voice_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/fechas_breves.dart';
 import '../widgets/agora_constellation_painter.dart';
 import '../widgets/agora_immersive_voice.dart';
 import '../widgets/plan_siguiente_ciclo_dialog.dart';
@@ -273,15 +274,14 @@ class _ChatScreenState extends State<ChatScreen>
     final snapshot = widget.conciertoFinalSnapshot;
     if (snapshot == null || !mounted) return;
 
-    final marcaCiclo = 'CONCIERTO_FINAL_CICLO:${snapshot.ciclo.id}';
-    ChatConversation? existente;
-    for (final candidata in _conversations) {
-      if (candidata.messages.any(
-        (m) => m.role == 'system' && m.content.trim() == marcaCiclo,
-      )) {
-        existente = candidata;
-        break;
-      }
+    final cicloId = snapshot.ciclo.id;
+    final existente = _conversations.where((c) => c.cicloConciertoId == cicloId).firstOrNull;
+    if (snapshot.ciclo.tieneConciertoCerrado) {
+      setState(() {
+        _current = existente;
+        _loadingHistory = false;
+      });
+      return;
     }
 
     final esNueva = existente == null;
@@ -301,7 +301,10 @@ class _ChatScreenState extends State<ChatScreen>
         content: contextoGuardado,
       );
     } else {
-      conv.messages.add(ChatMessageData(role: 'system', content: marcaCiclo));
+      conv.messages.add(ChatMessageData(
+        role: 'system',
+        content: '${ChatConversation.marcaCicloConcierto}$cicloId',
+      ));
       conv.messages.add(
         ChatMessageData(role: 'system', content: contextoGuardado),
       );
@@ -599,15 +602,19 @@ class _ChatScreenState extends State<ChatScreen>
     await _persist();
   }
 
-  String? _cicloDeConcierto(ChatConversation? conversacion) {
-    const prefijo = 'CONCIERTO_FINAL_CICLO:';
-    for (final mensaje in conversacion?.messages ?? <ChatMessageData>[]) {
-      if (mensaje.role == 'system' && mensaje.content.startsWith(prefijo)) {
-        final id = mensaje.content.substring(prefijo.length).trim();
-        if (id.isNotEmpty) return id;
-      }
-    }
-    return null;
+  String? _cicloDeConcierto(ChatConversation? conversacion) =>
+      conversacion?.cicloConciertoId;
+
+  String? _periodoConcierto(ChatConversation? conversacion) {
+    final id = _cicloDeConcierto(conversacion);
+    if (id == null) return null;
+    final acceso = widget.conciertoFinalSnapshot?.ciclo;
+    final ciclo = acceso?.id == id
+        ? acceso
+        : _ciclosConcierto.where((c) => c.id == id).firstOrNull;
+    final inicio = ciclo?.inicio;
+    final fin = ciclo?.fechaFin;
+    return inicio == null || fin == null ? null : periodoBreve(inicio, fin);
   }
 
   Widget _panelConciertoFinal(ColorScheme scheme) {
@@ -664,10 +671,14 @@ class _ChatScreenState extends State<ChatScreen>
   bool get _conciertoFinalYaCerrado {
     final id = _cicloDeConcierto(_current);
     return id != null &&
-        (_cicloConciertoActual?.tieneConciertoCerrado == true ||
+        (_leyendoConciertoArchivado ||
+            _cicloConciertoActual?.tieneConciertoCerrado == true ||
             _current!.messages.any((m) =>
                 m.role == 'system' && m.content == 'CONCIERTO_FINAL_CERRADO:$id'));
   }
+
+  bool get _leyendoConciertoArchivado =>
+      widget.conciertoFinalSnapshot?.ciclo.tieneConciertoCerrado == true;
 
   Future<void> _confirmarCierreConciertoFinal() async {
     final conv = _current;
@@ -1349,14 +1360,15 @@ class _ChatScreenState extends State<ChatScreen>
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                     child: Row(
                       children: [
-                        const Text(
-                          'Historial de chats',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
+                        const Expanded(
+                          child: Text(
+                            'Historial de chats',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        const Spacer(),
                         TextButton.icon(
                           onPressed: () async {
                             Navigator.pop(context);
@@ -1393,7 +1405,7 @@ class _ChatScreenState extends State<ChatScreen>
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
-                                  '${conv.messages.length} mensajes',
+                                  _periodoConcierto(conv) ?? '${conv.messages.length} mensajes',
                                   style: const TextStyle(fontSize: 12),
                                 ),
                                 trailing: IconButton(
@@ -1462,6 +1474,7 @@ class _ChatScreenState extends State<ChatScreen>
     final scheme = Theme.of(context).colorScheme;
 
     final conversacion = _current;
+    final periodo = _periodoConcierto(conversacion);
     final accion = _accionesPendientes[conversacion?.id];
     return Scaffold(
       appBar: AppBar(
@@ -1476,11 +1489,11 @@ class _ChatScreenState extends State<ChatScreen>
             : null,
         title: _immersiveVoiceMode
             ? const SizedBox.shrink()
-            : const Column(
+            : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  const Text(
                     'Ágora',
                     style: TextStyle(
                       fontSize: 19,
@@ -1489,8 +1502,8 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   ),
                   Text(
-                    'NEUROPLAN AI',
-                    style: TextStyle(
+                    periodo ?? 'NEUROPLAN AI',
+                    style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
                       letterSpacing: 1.8,
@@ -1511,7 +1524,7 @@ class _ChatScreenState extends State<ChatScreen>
                 ),
                 const SizedBox(width: 8),
               ]
-            : [
+            : _leyendoConciertoArchivado ? const [] : [
                 _headerAction(
                   icon: Icons.history_rounded,
                   tooltip: 'Historial',
@@ -1541,7 +1554,9 @@ class _ChatScreenState extends State<ChatScreen>
                 const SizedBox(width: 8),
               ],
       ),
-      body: _immersiveVoiceMode
+      body: _leyendoConciertoArchivado && !_loadingHistory && conversacion == null
+          ? const Center(child: Text('La charla de este ciclo ya no está disponible.'))
+          : _immersiveVoiceMode
           ? AgoraImmersiveVoice(
               animation: _agoraMotionController,
               isListening: _isListening,
