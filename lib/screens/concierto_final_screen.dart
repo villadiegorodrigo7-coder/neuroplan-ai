@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/entrada_diario.dart';
 import '../models/objetivo_rueda.dart';
 import '../models/productividad_data.dart';
+import '../models/registro_rueda.dart';
 import '../services/chat_history_service.dart';
 import '../services/concierto_final_service.dart';
 import '../services/herramientas_service.dart';
@@ -920,11 +921,19 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
       .where((p) => snapshot.valoresRuedaInicial[p] != _valoresActualesRueda[p])
       .toList();
 
+  Map<String, List<RegistroRueda>> get _notasPorPilar => {
+    for (final pilar in snapshot.recorridoRueda)
+      if (pilar.notas.isNotEmpty) pilar.pilar: pilar.notas,
+  };
+
   void _abrirComparacionRueda() {
     final inicio = snapshot.valoresRuedaInicial;
     final ahora = _valoresActualesRueda;
-    if (inicio.isEmpty && ahora.isEmpty) return;
+    final notas = _notasPorPilar;
+    final hayValores = inicio.isNotEmpty || ahora.isNotEmpty;
+    if (!hayValores && notas.isEmpty) return;
     final cambios = _pilaresModificados();
+    final pilares = {...cambios, ...notas.keys};
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF12182F),
@@ -948,65 +957,85 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             const SizedBox(height: 15),
             const Text('Tu Rueda de la Vida', style: TextStyle(
               fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
-            const SizedBox(height: 5),
-            Text(snapshot.comparacionDelCiclo
-                ? 'Compara la primera valoración disponible para el ciclo y la última del período.'
-                : 'Dos momentos de tus valoraciones confirmadas',
-              style: const TextStyle(color: _textoTenue, fontSize: 12)),
-            const SizedBox(height: 17),
-            Wrap(alignment: WrapAlignment.center, spacing: 22, runSpacing: 6, children: [
-              _leyendaRueda(_momentoRuedaInicial, _lila),
-              _leyendaRueda(_momentoRuedaActual, _turquesa),
-            ]),
+            if (hayValores) ...[
+              const SizedBox(height: 5),
+              Text(snapshot.comparacionDelCiclo
+                  ? 'Compara la primera valoración disponible para el ciclo y la última del período.'
+                  : 'Dos momentos de tus valoraciones confirmadas',
+                style: const TextStyle(color: _textoTenue, fontSize: 12)),
+              const SizedBox(height: 17),
+              Wrap(alignment: WrapAlignment.center, spacing: 22, runSpacing: 6, children: [
+                _leyendaRueda(_momentoRuedaInicial, _lila),
+                _leyendaRueda(_momentoRuedaActual, _turquesa),
+              ]),
+              const SizedBox(height: 12),
+              SizedBox(height: 300, width: double.infinity,
+                child: CustomPaint(
+                  key: const ValueKey('concierto-radar-real'),
+                  painter: _ComparacionRuedaPainter(
+                    inicial: inicio,
+                    actual: ahora,
+                    colorInicial: _lila,
+                    colorActual: _turquesa,
+                  ))),
+              const SizedBox(height: 13),
+              if (!snapshot.ruedaInicialHistorica)
+                const Text('La referencia inicial no tiene un registro histórico '
+                  'completo; no se deducen cambios donde falta ese dato.',
+                  style: TextStyle(fontSize: 11,
+                    color: _textoTenue, height: 1.4)),
+            ],
             const SizedBox(height: 12),
-            SizedBox(height: 300, width: double.infinity,
-              child: CustomPaint(
-                key: const ValueKey('concierto-radar-real'),
-                painter: _ComparacionRuedaPainter(
-                  inicial: inicio,
-                  actual: ahora,
-                  colorInicial: _lila,
-                  colorActual: _turquesa,
-                ))),
-            const SizedBox(height: 13),
-            if (!snapshot.ruedaInicialHistorica)
-              const Text('La referencia inicial no tiene un registro histórico '
-                'completo; no se deducen cambios donde falta ese dato.',
-                style: TextStyle(fontSize: 11,
-                  color: _textoTenue, height: 1.4)),
-            const SizedBox(height: 12),
-            Text(cambios.isEmpty
-                ? 'No hay cambios de valoración confirmados entre ambos registros.'
-                : 'Dimensiones con nueva valoración: ${cambios.length}',
-              style: const TextStyle(color: _textoTenue,
-                fontSize: 12, fontWeight: FontWeight.w600)),
+            Text(
+              switch ((cambios.isNotEmpty, notas.isNotEmpty)) {
+                (true, true) => 'Cambios y notas por pilar',
+                (false, true) => 'Notas por pilar',
+                (true, false) => 'Dimensiones con nueva valoración: ${cambios.length}',
+                (false, false) => 'No hay cambios de valoración confirmados entre ambos registros.',
+              },
+              style: const TextStyle(color: _textoTenue, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 9),
-            for (final p in cambios)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(children: [
-                  Expanded(child: Text(p, style: const TextStyle(
-                    fontSize: 12, color: Colors.white))),
-                  Text('${inicio[p]}/10', style: const TextStyle(
-                    color: _lila, fontSize: 12,
-                    fontWeight: FontWeight.w700)),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 9),
-                    child: Icon(Icons.arrow_forward_rounded,
-                      color: _textoTenue, size: 14)),
-                  Text('${ahora[p]}/10', style: const TextStyle(
-                    color: _turquesa, fontSize: 12,
-                    fontWeight: FontWeight.w700)),
-                ]),
-              ),
-            const SizedBox(height: 14),
-            Text(snapshot.ciclo.tieneConciertoCerrado
-                ? 'Esta comparación corresponde al recorrido archivado.'
-                : 'Puedes revisar tus valoraciones en Mi Pulso cuando quieras.',
-              style: const TextStyle(color: _textoTenue, fontSize: 11, height: 1.4)),
+            for (final pilar in pilares)
+              _detalleDelPilar(pilar, inicio[pilar], ahora[pilar], notas[pilar] ?? const []),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _detalleDelPilar(String nombre, int? inicial, int? actual, List<RegistroRueda> notas) {
+    final valoraciones = Row(children: [
+      Expanded(child: Text(nombre, style: const TextStyle(fontSize: 13, color: Colors.white))),
+      if (inicial != null)
+        Text('$inicial/10', style: const TextStyle(color: _lila, fontSize: 12, fontWeight: FontWeight.w700)),
+      if (inicial != null && actual != null)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 9),
+          child: Icon(Icons.arrow_forward_rounded, color: _textoTenue, size: 14),
+        ),
+      if (actual != null)
+        Text('$actual/10', style: const TextStyle(color: _turquesa, fontSize: 12, fontWeight: FontWeight.w700)),
+    ]);
+    if (notas.isEmpty) {
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: valoraciones);
+    }
+    return ExpansionTile(
+      key: ValueKey('concierto-notas-$nombre'),
+      tilePadding: EdgeInsets.zero,
+      title: valoraciones,
+      subtitle: Text(notas.length == 1 ? '1 nota' : '${notas.length} notas',
+        style: const TextStyle(color: _textoTenue, fontSize: 11)),
+      iconColor: _lila,
+      collapsedIconColor: _textoTenue,
+      children: [
+        for (final nota in notas.reversed)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            title: Text(nota.nota, style: const TextStyle(color: Colors.white, fontSize: 13)),
+            subtitle: Text(fechaBreve(nota.fecha.toLocal()), style: const TextStyle(color: _textoTenue, fontSize: 11)),
+          ),
+      ],
     );
   }
 
@@ -1047,11 +1076,13 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
     final inicial = snapshot.valoresRuedaInicial;
     final actual = _valoresActualesRueda;
     final hayValores = inicial.isNotEmpty || actual.isNotEmpty;
+    final pilaresConNotas = _notasPorPilar.length;
+    final hayDetalle = hayValores || pilaresConNotas > 0;
     final comparables = _pilaresComparables();
     final modificados = _pilaresModificados();
     return InkWell(
       key: const ValueKey('concierto-rueda-inicial'),
-      onTap: hayValores ? _abrirComparacionRueda : null,
+      onTap: hayDetalle ? _abrirComparacionRueda : null,
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 15, 12, 13),
@@ -1068,7 +1099,7 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
             const SizedBox(width: 8),
             const Expanded(child: Text('Rueda de la Vida',
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-            if (hayValores)
+            if (hayDetalle)
               const Icon(Icons.open_in_full_rounded,
                 color: _textoTenue, size: 16),
           ]),
@@ -1101,11 +1132,19 @@ class _ConciertoFinalScreenState extends State<ConciertoFinalScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 10, color: _textoTenue)),
             ],
-          ] else
+          ] else if (pilaresConNotas == 0)
             Text(snapshot.esVistaPrevia
                 ? 'No hay dimensiones confirmadas. Revisa tu diagnóstico inicial en Mi Pulso.'
                 : 'Sin valoraciones fechadas hasta el final del período.',
               style: const TextStyle(fontSize: 11, color: _textoTenue)),
+          if (pilaresConNotas > 0)
+            Padding(
+              padding: EdgeInsets.only(top: hayValores ? 10 : 0),
+              child: Text(
+                pilaresConNotas == 1 ? 'Ver notas de 1 pilar' : 'Ver notas de $pilaresConNotas pilares',
+                style: const TextStyle(color: _lila, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
         ]),
       ),
     );

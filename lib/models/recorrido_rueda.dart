@@ -19,6 +19,27 @@ class RecorridoPilar {
       ? null
       : ultimo!.valor! - inicio!.valor!;
 
+  Map<String, dynamic> toJson() => {
+    'pilar': pilar,
+    if (inicio != null) 'inicio': inicio!.toJson(),
+    if (ultimo != null) 'ultimo': ultimo!.toJson(),
+    'notas': notas.map((nota) => nota.toJson()).toList(),
+  };
+
+  factory RecorridoPilar.fromJson(Map<String, dynamic> json) {
+    final inicio = json['inicio'] as Map<String, dynamic>?;
+    final ultimo = json['ultimo'] as Map<String, dynamic>?;
+    return RecorridoPilar(
+      pilar: json['pilar'] as String,
+      inicio: inicio == null ? null : RegistroRueda.fromJson(inicio),
+      ultimo: ultimo == null ? null : RegistroRueda.fromJson(ultimo),
+      notas: (json['notas'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(RegistroRueda.fromJson)
+          .toList(),
+    );
+  }
+
   static List<RecorridoPilar> delCiclo(
     Iterable<RegistroRueda> registros, {
     required String cicloId,
@@ -73,7 +94,11 @@ class RecorridoPilar {
           inicio: inicio,
           ultimo: ultimo?.id == inicio?.id ? null : ultimo,
           notas: registros
-              .where((registro) => registro.tipo == 'avance')
+              .where(
+                (registro) =>
+                    registro.tipo == 'avance' &&
+                    registro.nota.trim().isNotEmpty,
+              )
               .toList(),
         ),
       );

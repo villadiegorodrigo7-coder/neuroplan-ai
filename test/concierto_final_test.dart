@@ -84,6 +84,29 @@ void main() {
           valor: 8,
           cicloId: ciclo.id,
         ).toJson(),
+        RegistroRueda(
+          id: 'inicio:Finanzas',
+          pilar: 'Finanzas',
+          tipo: 'inicio',
+          fecha: DateTime(2024, 12, 31),
+          valor: 2,
+        ).toJson(),
+        RegistroRueda(
+          id: 'nota-finanzas',
+          pilar: 'Finanzas',
+          tipo: 'avance',
+          fecha: DateTime(2025, 1, 17),
+          nota: 'Revisé los gastos de la semana.',
+          cicloId: ciclo.id,
+        ).toJson(),
+        RegistroRueda(
+          id: 'nota-finanzas-tarde',
+          pilar: 'Finanzas',
+          tipo: 'avance',
+          fecha: DateTime(2025, 1, 31),
+          nota: 'Dejé una nota para el siguiente ciclo.',
+          cicloId: ciclo.id,
+        ).toJson(),
       ]),
     });
 
@@ -150,8 +173,8 @@ void main() {
     });
 
     final preparado = await ConciertoFinalService.preparar(cicloId: ciclo.id);
-    expect(preparado.valoresRuedaInicial, {'Familia': 3});
-    expect(preparado.valoresRuedaActual, {'Familia': 4});
+    expect(preparado.valoresRuedaInicial, {'Familia': 3, 'Finanzas': 2});
+    expect(preparado.valoresRuedaActual, {'Familia': 4, 'Finanzas': 2});
     expect(
       preparado.contextoParaAgora,
       contains('Valor registrado antes del ciclo: 5/10'),
@@ -196,11 +219,16 @@ void main() {
     guardado.diagnosticoConversacional!.valoresConfirmados['Familia'] = 10;
     guardado.objetivosRueda.clear();
     await HerramientasService.guardar(guardado);
+    await (await SharedPreferences.getInstance()).remove('historial_rueda');
     final reabierto = await ConciertoFinalService.preparar(cicloId: ciclo.id);
     expect(reabierto.ciclo.tieneConciertoCerrado, isTrue);
     expect(reabierto.comparacionDelCiclo, isTrue);
-    expect(reabierto.valoresRuedaInicial, {'Familia': 3});
-    expect(reabierto.valoresRuedaActual, {'Familia': 4});
+    expect(reabierto.valoresRuedaInicial, {'Familia': 3, 'Finanzas': 2});
+    expect(reabierto.valoresRuedaActual, {'Familia': 4, 'Finanzas': 2});
+    final finanzas = reabierto.recorridoRueda.singleWhere(
+      (p) => p.pilar == 'Finanzas',
+    );
+    expect(finanzas.notas.single.id, 'nota-finanzas');
     expect(reabierto.puntosDePartidaObjetivos, {'voz': 5});
     expect(reabierto.objetivosDelPeriodo.single.avances.map((a) => a.valor), [
       7,
@@ -260,6 +288,32 @@ Future<void> _probarCharlaArchivada(
   await tester.pageBack();
   await tester.pumpAndSettle();
   expect(charla, findsOneWidget);
+
+  final verNotas = find.text('Ver notas de 1 pilar');
+  await tester.scrollUntilVisible(verNotas, 160);
+  await tester.ensureVisible(verNotas);
+  await tester.pumpAndSettle();
+  await tester.tap(verNotas);
+  await tester.pumpAndSettle();
+  final detalle = find.byKey(const ValueKey('concierto-notas-Finanzas'));
+  await tester.scrollUntilVisible(
+    detalle,
+    100,
+    scrollable: find.descendant(
+      of: find.byType(DraggableScrollableSheet),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.ensureVisible(detalle);
+  await tester.pumpAndSettle();
+  await tester.tap(detalle);
+  await tester.pumpAndSettle();
+  expect(
+    find.descendant(of: detalle, matching: find.text('2/10')),
+    findsNWidgets(2),
+  );
+  expect(find.text('Revisé los gastos de la semana.'), findsOneWidget);
+  expect(find.text('17 ene'), findsOneWidget);
 }
 
 Future<void> _probarInicioDesdeAgora(WidgetTester tester) async {

@@ -87,6 +87,8 @@ class ConciertoFinalSnapshot {
     'valoresRuedaActual': valoresRuedaActual,
     'comparacionDelCiclo': comparacionDelCiclo,
     'ruedaInicialHistorica': ruedaInicialHistorica,
+    if (recorridoRueda.isNotEmpty)
+      'recorridoRueda': recorridoRueda.map((pilar) => pilar.toJson()).toList(),
     'diarios': diarios.map((e) => {
       'fecha': e.fecha, 'semaforo': e.semaforo,
       'energia': e.energia, 'estado': e.estado,
@@ -119,6 +121,7 @@ class ConciertoFinalSnapshot {
       valoresRuedaActual: Map<String, int>.from(json['valoresRuedaActual'] as Map),
       comparacionDelCiclo: json['comparacionDelCiclo'] == true,
       ruedaInicialHistorica: json['ruedaInicialHistorica'] == true,
+      recorridoRueda: lista('recorridoRueda').map(RecorridoPilar.fromJson).toList(),
       diarios: lista('diarios').map(EntradaDiario.fromJson).toList(),
       tareas: lista('tareas').map(Task.fromJson).toList(),
       agenda: lista('agenda').map((e) => AgendaOcurrenciaSnapshot(
