@@ -1306,11 +1306,11 @@ class _ChatScreenState extends State<ChatScreen>
     if (_cicloDeConcierto(conversacionActual) == null) {
       // Son lecturas independientes; consultarlas a la vez reduce el tiempo
       // hasta que Ágora recibe el mensaje.
-      final resúmenes = await Future.wait<String?>([
+      final resumenes = await Future.wait<String?>([
         _construirContextoTareas(),
         _construirContextoDiario(),
       ]);
-      for (final resumen in resúmenes) {
+      for (final resumen in resumenes) {
         if (resumen != null) partes.add(resumen);
       }
     }
