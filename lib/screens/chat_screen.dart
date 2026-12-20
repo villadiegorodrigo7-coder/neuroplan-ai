@@ -987,6 +987,14 @@ class _ChatScreenState extends State<ChatScreen>
         .map((m) => {'role': m.role, 'content': m.content})
         .toList();
 
+    // El historial completo sigue almacenado en la cuenta, pero enviar
+    // cientos de turnos en cada consulta aumenta el costo y la latencia.
+    // Los antecedentes estructurados de la persona llegan por separado.
+    const maxMensajesDeContexto = 40;
+    if (history.length > maxMensajesDeContexto) {
+      history.removeRange(0, history.length - maxMensajesDeContexto);
+    }
+
     // Una conversación que empieza con un mensaje de Ágora (como el diagnóstico
     // inicial) se envía con un primer turno de la persona, porque el servicio
     // de IA exige que la conversación empiece por ella.
