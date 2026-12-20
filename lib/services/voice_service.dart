@@ -152,6 +152,7 @@ class VoiceService {
 
   static bool _speechReady = false;
   static bool _escuchaSolicitada = false;
+  static bool _deteniendoManualmente = false;
   static bool _reanudando = false;
   static int _sesionVoz = 0;
   static int _intentosReanudacion = 0;
@@ -241,7 +242,8 @@ class VoiceService {
     await _speech.listen(
       localeId: idioma,
       onResult: (resultado) {
-        if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+        if ((!_escuchaSolicitada && !_deteniendoManualmente) ||
+            sesion != _sesionVoz) return;
         final texto = resultado.recognizedWords.trim();
         if (texto.isEmpty) return;
         if (resultado.finalResult) {
@@ -331,10 +333,12 @@ class VoiceService {
   static Future<void> stopListening() async {
     if (!_escuchaSolicitada) return;
     _escuchaSolicitada = false;
-    // Conservar los callbacks de resultados hasta que stop entregue el final.
+    _deteniendoManualmente = true;
+    // Dar oportunidad al motor de completar la última frase al detener.
     try {
       await _speech.stop();
     } finally {
+      _deteniendoManualmente = false;
       _terminar();
     }
   }
