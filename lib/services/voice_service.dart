@@ -151,85 +151,192 @@ class VoiceService {
   // ------------------------------------------------------------------
 
   static bool _speechReady = false;
+  static bool _escuchaSolicitada = false;
+  static bool _reanudando = false;
+  static int _sesionVoz = 0;
+  static int _intentosReanudacion = 0;
+  static bool _resultadoFinalEntregado = false;
   static void Function()? _alTerminar;
   static void Function(String mensaje)? _alFallar;
+  static void Function(String texto, bool finalResult)? _alResultado;
 
+  /// Se ejecuta una sola vez cuando la persona detiene el dictado o el
+  /// dispositivo ya no puede continuar. Las pausas normales no lo disparan.
   static void _terminar() {
-    final f = _alTerminar;
+    _escuchaSolicitada = false;
+    _sesionVoz++;
+    _alResultado = null;
+    _alFallar = null;
+    final callback = _alTerminar;
     _alTerminar = null;
-    f?.call();
+    callback?.call();
+  }
+
+  static bool _errorRecuperable(String codigo) {
+    final normalizado = codigo.toLowerCase();
+    return normalizado.contains('no_match') ||
+        normalizado.contains('speech_timeout') ||
+        normalizado.contains('error_speech_timeout') ||
+        normalizado.contains('no_speech');
   }
 
   static Future<bool> initSpeech() async {
     if (_speechReady) return true;
-    _speechReady = await _speech.initialize(
-      onError: (error) {
-        debugPrint('Error de voz: $error');
-        _alFallar?.call(error.errorMsg);
-        _terminar();
-      },
-      onStatus: (status) {
-        debugPrint('Estado de voz: $status');
-        if (status == 'done' || status == 'notListening') _terminar();
-      },
-    );
+    try {
+      _speechReady = await _speech.initialize(
+        onError: (error) {
+          debugPrint('Error de voz: $error');
+          if (!_escuchaSolicitada) return;
+          if (_errorRecuperable(error.errorMsg)) {
+            _reanudarEscucha();
+          } else {
+            _alFallar?.call(error.errorMsg);
+            _terminar();
+          }
+        },
+        onStatus: (status) {
+          debugPrint('Estado de voz: $status');
+          if (!_escuchaSolicitada) return;
+          if (status == 'done' || status == 'notListening') {
+            _reanudarEscucha();
+          }
+        },
+      );
+    } catch (error) {
+      debugPrint('No se pudo inicializar reconocimiento de voz: $error');
+      _speechReady = false;
+    }
     return _speechReady;
   }
 
-  static bool get isListening => _speech.isListening;
+  static bool get isListening => _escuchaSolicitada;
 
-  /// Elige el español latino disponible; si no hay, usa el del sistema.
+  /// Escoge español de Colombia cuando el teléfono lo tenga disponible.
   static Future<String?> _elegirIdiomaDictado() async {
     try {
       final idiomas = await _speech.locales();
       for (final pref in ['es_CO', 'es_MX', 'es_US', 'es_419']) {
-        for (final l in idiomas) {
-          if (_normalizar(l.localeId) == _normalizar(pref)) return l.localeId;
+        for (final idioma in idiomas) {
+          if (_normalizar(idioma.localeId) == _normalizar(pref)) {
+            return idioma.localeId;
+          }
         }
       }
-      for (final l in idiomas) {
-        if (_normalizar(l.localeId).startsWith('es')) return l.localeId;
+      for (final idioma in idiomas) {
+        if (_normalizar(idioma.localeId).startsWith('es')) {
+          return idioma.localeId;
+        }
       }
-    } catch (e) {
-      debugPrint('Voz: no se pudieron leer los idiomas: $e');
+    } catch (error) {
+      debugPrint('Voz: no se pudieron leer los idiomas: $error');
     }
     return null;
   }
 
-  /// Empieza a escuchar. [onResult] se llama mientras la persona habla, con el
-  /// texto hasta ese momento, y una última vez con [finalResult] verdadero.
-  /// Devuelve false si no se pudo activar el micrófono.
+  static Future<void> _escucharSegmento(int sesion) async {
+    if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+    _resultadoFinalEntregado = false;
+    final idioma = await _elegirIdiomaDictado();
+    if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+    await _speech.listen(
+      localeId: idioma,
+      onResult: (resultado) {
+        if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+        final texto = resultado.recognizedWords.trim();
+        if (texto.isEmpty) return;
+        if (resultado.finalResult) {
+          // Algunos reconocedores notifican el resultado final dos veces.
+          if (_resultadoFinalEntregado) return;
+          _resultadoFinalEntregado = true;
+          _alResultado?.call(texto, true);
+        } else if (!_resultadoFinalEntregado) {
+          _alResultado?.call(texto, false);
+        }
+      },
+      listenFor: const Duration(minutes: 5),
+      pauseFor: const Duration(seconds: 30),
+      listenOptions: stt.SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: false,
+        autoPunctuation: true,
+        listenMode: stt.ListenMode.dictation,
+      ),
+    );
+  }
+
+  static void _reanudarEscucha() {
+    if (!_escuchaSolicitada || _reanudando) return;
+    _reanudando = true;
+    final sesion = _sesionVoz;
+    Future<void>(() async {
+      try {
+        // El servicio nativo suele liberar el micrófono un instante después
+        // de notificar "done". No enviamos el mensaje por un silencio.
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+        await _escucharSegmento(sesion);
+        _intentosReanudacion = 0;
+      } catch (error) {
+        debugPrint('Voz: no se pudo reanudar el dictado: $error');
+        if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+        _intentosReanudacion++;
+        if (_intentosReanudacion >= 3) {
+          _alFallar?.call('No pude reactivar el micrófono.');
+          _terminar();
+        }
+      } finally {
+        _reanudando = false;
+      }
+      // Tras un fallo transitorio, otro intento sin borrar el texto anterior.
+      if (_escuchaSolicitada &&
+          sesion == _sesionVoz &&
+          _intentosReanudacion > 0 &&
+          _intentosReanudacion < 3) {
+        _reanudarEscucha();
+      }
+    });
+  }
+
+  /// Inicia un dictado que soporta pausas y guarda cada tramo reconocido.
+  /// Android puede detener una sesión: se reabre si la persona sigue dictando.
   static Future<bool> startListening({
     required void Function(String text, bool finalResult) onResult,
     required void Function() onDone,
     void Function(String mensaje)? onError,
   }) async {
+    if (_escuchaSolicitada) return true;
+    final sesion = ++_sesionVoz;
+    _escuchaSolicitada = true;
     _alTerminar = onDone;
     _alFallar = onError;
-
+    _alResultado = onResult;
+    _intentosReanudacion = 0;
     final disponible = await initSpeech();
     if (!disponible) {
       onError?.call('no_disponible');
       _terminar();
       return false;
     }
-
-    final idioma = await _elegirIdiomaDictado();
-    await _speech.listen(
-      localeId: idioma,
-      onResult: (r) => onResult(r.recognizedWords, r.finalResult),
-      listenFor: const Duration(minutes: 3),
-      pauseFor: const Duration(seconds: 8),
-      listenOptions: stt.SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: true,
-        listenMode: stt.ListenMode.dictation,
-      ),
-    );
-    return true;
+    try {
+      await _escucharSegmento(sesion);
+      return _escuchaSolicitada && sesion == _sesionVoz;
+    } catch (error) {
+      debugPrint('No se pudo activar el micrófono: $error');
+      onError?.call('no_disponible');
+      _terminar();
+      return false;
+    }
   }
 
   static Future<void> stopListening() async {
-    await _speech.stop();
+    if (!_escuchaSolicitada) return;
+    _escuchaSolicitada = false;
+    // Conservar los callbacks de resultados hasta que stop entregue el final.
+    try {
+      await _speech.stop();
+    } finally {
+      _terminar();
+    }
   }
+
 }
