@@ -304,10 +304,12 @@ class _ChatScreenState extends State<ChatScreen>
     });
     // No crear seguimientos automáticamente al abrir Ágora: la apertura
     // puede repetirse en distintas sesiones y generar conversaciones duplicadas.
+    // Primero mostramos el final de la conversación: ninguna consulta
+    // adicional de diagnóstico debe retrasar el desplazamiento inicial.
+    _scrollToBottom(inmediato: true);
     // Los seguimientos existentes permanecen disponibles en el historial.
     await _recuperarDiagnosticoCompleto();
     await _actualizarPropuestaInicioCiclo();
-    _scrollToBottom();
   }
 
   /// Crea o recupera la conversación especial del ciclo. El contexto queda
@@ -701,7 +703,7 @@ class _ChatScreenState extends State<ChatScreen>
     _actualizarPropuestaInicioCiclo();
     _recordarChatActivo(conv);
     Navigator.of(context).maybePop();
-    _scrollToBottom();
+    _scrollToBottom(inmediato: true);
   }
 
   Future<void> _deleteConversation(ChatConversation conv) async {
@@ -1506,16 +1508,21 @@ class _ChatScreenState extends State<ChatScreen>
     return limpio.length <= max ? limpio : '${limpio.substring(0, max)}…';
   }
 
-  void _scrollToBottom() {
-    // La lista está invertida: el último mensaje tiene desplazamiento cero.
-    // El post-frame evita medir una lista antigua al cambiar de conversación.
+  void _scrollToBottom({bool inmediato = false}) {
+    // reverse:true representa el último mensaje en el offset cero.
+    // Al entrar o cambiar de conversación no animamos desde el comienzo:
+    // saltamos a la última intervención después de reconstruir la lista.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-      );
+      if (inmediato) {
+        _scrollController.jumpTo(0);
+      } else {
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+        );
+      }
     });
   }
 
@@ -1937,6 +1944,8 @@ class _ChatScreenState extends State<ChatScreen>
     if (messages.isEmpty) return _bienvenidaAgora(scheme);
 
     return ListView.builder(
+      // No conservar el offset de otra conversación cuando cambia el chat.
+      key: ValueKey('agora-conversacion-${_current?.id}'),
       controller: _scrollController,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
