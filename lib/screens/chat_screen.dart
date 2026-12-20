@@ -1104,6 +1104,72 @@ class _ChatScreenState extends State<ChatScreen>
     if (incluirAntecedentesDiagnostico) {
       partes.add(ContextoDiagnosticoRueda.instrucciones);
     }
+    if (conversacionActual.cicloDiagnosticoContinuidadId case final id?) {
+      final cicloAnterior = data.ciclos
+          .where((ciclo) => ciclo.id == id && ciclo.tieneConciertoCerrado)
+          .firstOrNull;
+      if (cicloAnterior != null) {
+        partes.insert(
+          0,
+          'MODO DIAGNÓSTICO CONVERSACIONAL DE CONTINUIDAD. '
+          'La persona eligió abrir una conversación nueva después del ciclo '
+          'que comenzó ${cicloAnterior.fechaInicio} y terminó '
+          '${cicloAnterior.fechaFin ?? 'sin fecha registrada'}. '
+          'No repitas el diagnóstico inicial ni sus doce preguntas. '
+          'No hagas nuevas propuestas numéricas para la Rueda de la Vida. '
+          'La Rueda de la Vida conserva su historia; preguntar por el '
+          'significado de una valoración no equivale a modificarla. '
+          'Pregúntale qué cambió, qué permanece y qué le importa hoy '
+          'sin convertir esas áreas en un cuestionario ni asumir mejoría '
+          'o empeoramiento por una cifra. La conversación es voluntaria, '
+          'no clínica, admite pausas y mantiene las decisiones en manos '
+          'de la persona.',
+        );
+        final concierto = _conversations
+            .where((c) => c.cicloConciertoId == id)
+            .firstOrNull;
+        if (concierto != null) {
+          final experiencias = concierto.messages
+              .where((m) => m.role == 'user' && m.content.trim().isNotEmpty)
+              .toList()
+              .reversed
+              .take(5)
+              .toList()
+              .reversed
+              .map((m) => '- ${_recortar(m.content, max: 280)}')
+              .join('\\n');
+          if (experiencias.isNotEmpty) {
+            partes.add('Lo que la persona expresó en el Concierto Final '
+                'del ciclo anterior, no necesariamente vigente hoy:\\n'
+                '$experiencias');
+          }
+        }
+        final diagnosticosAnteriores = _conversations
+            .where((c) =>
+                c.cicloDiagnosticoContinuidadId != null &&
+                c.id != conversacionActual.id &&
+                c.createdAt.isBefore(conversacionActual.createdAt))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        for (final anterior in diagnosticosAnteriores.take(2)) {
+          final expresiones = anterior.messages
+              .where((m) => m.role == 'user' && m.content.trim().isNotEmpty)
+              .toList()
+              .reversed
+              .take(3)
+              .toList()
+              .reversed
+              .map((m) => '- ${_recortar(m.content, max: 220)}')
+              .join('\\n');
+          if (expresiones.isNotEmpty) {
+            partes.add('Antecedente conversacional del '
+                '${anterior.createdAt.toIso8601String().split('T').first}, '
+                'pendiente de confirmar su vigencia:\\n$expresiones');
+          }
+        }
+      }
+    }
+
     if (_cicloDeConcierto(conversacionActual) == null &&
         diagnostico != null &&
         diagnostico.contextoPorPilar.isNotEmpty) {
