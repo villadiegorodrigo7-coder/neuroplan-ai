@@ -1,0 +1,31 @@
+name: NEUROPLAN - Diagnóstico de continuidad
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/models/chat_conversation.dart'
+      - 'lib/screens/chat_screen.dart'
+      - 'lib/screens/mi_pulso_screen.dart'
+      - 'lib/services/gemini_service.dart'
+      - 'lib/services/contexto_diagnostico_rueda.dart'
+      - 'test/diagnostico_continuidad_test.dart'
+      - 'test/historial_agora_test.dart'
+      - '.github/workflows/diagnostico-continuidad-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  diagnostico-continuidad:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@v4
+      - name: Instalar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Instalar dependencias
+        run: flutter pub get
+      - name: Comprobar historial y continuidad
+        run: flutter test test/diagnostico_continuidad_test.dart test/historial_agora_test.dart test/contexto_diagnostico_rueda_test.dart
