@@ -27,9 +27,18 @@ import '../widgets/agora_immersive_voice.dart';
 import '../widgets/plan_siguiente_ciclo_dialog.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, this.conciertoFinalSnapshot, this.onExit});
+  const ChatScreen({
+    super.key,
+    this.conciertoFinalSnapshot,
+    this.diagnosticoContinuidadCicloId,
+    this.onExit,
+  });
 
   final ConciertoFinalSnapshot? conciertoFinalSnapshot;
+
+  /// Si se solicita explícitamente desde Mi Pulso, recupera o abre el
+  /// encuentro de continuidad de este ciclo ya cerrado.
+  final String? diagnosticoContinuidadCicloId;
 
   /// Regresa a la navegación principal sin destruir el estado del chat.
   final VoidCallback? onExit;
@@ -72,6 +81,7 @@ class _ChatScreenState extends State<ChatScreen>
   bool _proponerInicioCiclo = false;
   bool _esPrimerCiclo = true;
   bool _iniciandoCiclo = false;
+  bool _abriendoDiagnosticoContinuidad = false;
 
   @override
   void initState() {
@@ -238,6 +248,15 @@ class _ChatScreenState extends State<ChatScreen>
       }
     }
 
+    if (widget.diagnosticoContinuidadCicloId != null) {
+      _conversations = list;
+      if (await _abrirDiagnosticoContinuidad(
+        widget.diagnosticoContinuidadCicloId!,
+      )) {
+        return;
+      }
+    }
+
     final prefsSeleccion = await SharedPreferences.getInstance();
     final usuarioSeleccion =
         Supabase.instance.client.auth.currentUser?.id ?? 'local';
@@ -330,6 +349,77 @@ class _ChatScreenState extends State<ChatScreen>
     _scrollToBottom();
   }
 
+  /// Una sola conversación fechada por ciclo ya cerrado. Se recupera si la
+  /// persona vuelve desde Mi Pulso; nunca se duplica al abrir la pantalla.
+  Future<bool> _abrirDiagnosticoContinuidad(String cicloId) async {
+    if (_abriendoDiagnosticoContinuidad) return false;
+    _abriendoDiagnosticoContinuidad = true;
+    try {
+      final datos = await HerramientasService.cargar();
+      final ciclo = datos.ciclos
+          .where((item) => item.id == cicloId && item.tieneConciertoCerrado)
+          .firstOrNull;
+      if (ciclo == null || !mounted) return false;
+
+      var conversacion = _conversations
+          .where((item) => item.cicloDiagnosticoContinuidadId == cicloId)
+          .firstOrNull;
+      if (conversacion == null) {
+        conversacion = await ChatHistoryService.createConversation();
+        conversacion.title =
+            'Diagnóstico conversacional · ${ciclo.fechaFin ?? ciclo.fechaInicio}';
+        conversacion.messages.add(ChatMessageData(
+          role: 'system',
+          content:
+              '${ChatConversation.marcaCicloDiagnosticoContinuidad}$cicloId',
+        ));
+        conversacion.messages.add(ChatMessageData(
+          role: 'model',
+          content: 'Podemos revisar cómo estás ahora teniendo en cuenta '
+              'lo que viviste, sin empezar de cero ni volver a calificar tu '
+              'vida. ¿Qué te gustaría contarme primero?',
+        ));
+        _conversations.insert(0, conversacion);
+        await _persist();
+      }
+      if (!mounted) return false;
+      setState(() {
+        _current = conversacion;
+        _loadingHistory = false;
+        _proponerInicioCiclo = false;
+      });
+      await _recordarChatActivo(conversacion);
+      _scrollToBottom();
+      return true;
+    } catch (error) {
+      debugPrint('No se pudo abrir el diagnóstico de continuidad: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No pude abrir esta conversación. Inténtalo de nuevo.'),
+        ));
+      }
+      return false;
+    } finally {
+      _abriendoDiagnosticoContinuidad = false;
+    }
+  }
+
+  CicloNeuroplan? get _cicloPendienteDeContinuidad {
+    if (widget.conciertoFinalSnapshot != null) return null;
+    final cerrados = _ciclosConcierto
+        .where((item) => item.tieneConciertoCerrado)
+        .toList();
+    if (cerrados.isEmpty) return null;
+    final ultimo = cerrados.last;
+    if (_conversations.any(
+      (conversacion) =>
+          conversacion.cicloDiagnosticoContinuidadId == ultimo.id,
+    )) {
+      return null;
+    }
+    return ultimo;
+  }
+
   /// Recupera una conversación que ya terminó pero cuya rueda no se generó.
   /// La comprobación se limita a una vez al día mientras no exista propuesta.
   Future<void> _recuperarDiagnosticoCompleto() async {
@@ -420,8 +510,8 @@ class _ChatScreenState extends State<ChatScreen>
       final anterior = data.ciclos.lastOrNull;
       if (mounted) {
         setState(() {
-          _proponerInicioCiclo = data.cicloActivo == null &&
-              (anterior == null || anterior.tieneConciertoCerrado);
+          _proponerInicioCiclo = anterior == null &&
+              data.cicloActivo == null;
           _esPrimerCiclo = anterior == null;
         });
       }
@@ -846,6 +936,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   bool _permiteAcciones(ChatConversation conversacion) =>
       conversacion.title != 'Diagnóstico inicial' &&
+      conversacion.cicloDiagnosticoContinuidadId == null &&
       _cicloDeConcierto(conversacion) == null;
 
   Future<void> _sendMessage([String? voiceText]) async {
