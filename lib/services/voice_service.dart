@@ -156,6 +156,7 @@ class VoiceService {
   static bool _escuchaSolicitada = false;
   static bool _deteniendoManualmente = false;
   static bool _reanudando = false;
+  static bool _segmentoActivo = false;
   static int _sesionVoz = 0;
   static int _intentosReanudacion = 0;
   static bool _resultadoFinalEntregado = false;
@@ -167,6 +168,7 @@ class VoiceService {
   /// dispositivo ya no puede continuar. Las pausas normales no lo disparan.
   static void _terminar() {
     _escuchaSolicitada = false;
+    _segmentoActivo = false;
     _sesionVoz++;
     _alResultado = null;
     _alFallar = null;
@@ -200,7 +202,10 @@ class VoiceService {
         onStatus: (status) {
           debugPrint('Estado de voz: $status');
           if (!_escuchaSolicitada) return;
-          if (status == 'done' || status == 'notListening') {
+          if (status == 'listening') _segmentoActivo = true;
+          if (_segmentoActivo &&
+              (status == 'done' || status == 'notListening')) {
+            _segmentoActivo = false;
             _reanudarEscucha();
           }
         },
@@ -223,7 +228,7 @@ class VoiceService {
         for (final idioma in idiomas) {
           if (_normalizar(idioma.localeId) == _normalizar(pref)) {
             _idiomaDictadoCargado = true;
-          return _idiomaDictado = idioma.localeId;
+            return _idiomaDictado = idioma.localeId;
           }
         }
       }
@@ -243,6 +248,7 @@ class VoiceService {
   static Future<void> _escucharSegmento(int sesion) async {
     if (!_escuchaSolicitada || sesion != _sesionVoz) return;
     _resultadoFinalEntregado = false;
+    _segmentoActivo = false;
     final idioma = await _elegirIdiomaDictado();
     if (!_escuchaSolicitada || sesion != _sesionVoz) return;
     await _speech.listen(
@@ -270,6 +276,9 @@ class VoiceService {
         listenMode: stt.ListenMode.dictation,
       ),
     );
+    if (_escuchaSolicitada && sesion == _sesionVoz) {
+      _segmentoActivo = true;
+    }
   }
 
   static void _reanudarEscucha() {
