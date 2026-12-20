@@ -20,6 +20,7 @@ import '../widgets/panel_cuenta.dart';
 import '../widgets/plan_siguiente_ciclo_dialog.dart';
 import '../widgets/pulso_painter.dart';
 import '../widgets/radar_diagnostico_painter.dart';
+import 'chat_screen.dart';
 import 'concierto_final_screen.dart';
 import 'rueda_objetivos_screen.dart';
 
@@ -344,6 +345,29 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> with WidgetsBindingObserv
                           const SizedBox(height: 22),
                         ],
                         if (_cicloFinalizado) ...[
+                          OutlinedButton.icon(
+                            key: const ValueKey('pulso-diagnostico-continuidad'),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ChatScreen(
+                                  diagnosticoContinuidadCicloId:
+                                      _cicloActual!.id,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.forum_outlined),
+                            label: const Text('Diagnóstico conversacional'),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 5, bottom: 12),
+                            child: Text(
+                              'Un encuentro opcional con Ágora para revisar '
+                              'cómo estás ahora, sin repetir el diagnóstico '
+                              'inicial ni reiniciar tu Rueda de la Vida.',
+                              style: TextStyle(fontSize: 11,
+                                color: Colors.white70, height: 1.35),
+                            ),
+                          ),
                           FilledButton.icon(
                             onPressed: _iniciandoCiclo ? null : _confirmarSiguienteCiclo,
                             icon: const Icon(Icons.play_arrow_rounded),
@@ -1092,7 +1116,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> with WidgetsBindingObserv
           !_hayPropuestaRueda
               ? 'Lo que compartas en el diagnóstico puede aparecer por pilar mientras conversas con Ágora.'
               : _tieneDiagnosticoConversacionalConfirmado
-              ? 'Diagnóstico conversacional confirmado. Puedes volver a revisar tus dimensiones.'
+              ? 'Tus valoraciones confirmadas. Puedes revisarlas cuando tú decidas.'
               : 'Propuesta preliminar de Ágora. Revisa cada dimensión y confirma solo cuando te represente.',
           style: TextStyle(
             fontSize: 12,
@@ -1116,7 +1140,7 @@ class _MiPulsoScreenState extends State<MiPulsoScreen> with WidgetsBindingObserv
           ),
         if (contexto != null && contexto.isNotEmpty)
           ExpansionTile(
-            title: const Text('Contexto del diagnóstico'),
+            title: const Text('Antecedentes de la Rueda'),
             subtitle: Text('${contexto.length} pilares con notas'),
             children: [
               for (final pilar in pilaresRuedaVida)
