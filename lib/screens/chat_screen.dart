@@ -1747,9 +1747,44 @@ class _ChatScreenState extends State<ChatScreen>
                   children: [
                     if (_cicloDeConcierto(_current) != null)
                       _panelConciertoFinal(scheme),
+                    if (_current?.cicloDiagnosticoContinuidadId != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 9, 16, 3),
+                        child: Row(children: [
+                          Icon(Icons.auto_awesome_outlined,
+                            size: 17, color: scheme.primary),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(
+                            'Diagnóstico conversacional · tu nuevo punto de partida',
+                            style: TextStyle(fontSize: 12,
+                              color: scheme.onSurfaceVariant),
+                          )),
+                        ]),
+                      ),
                     Expanded(child: _contenidoConversacion(scheme)),
                     if (conversacion != null && accion != null)
                       _confirmacionAccion(conversacion, accion),
+                    if (!_loadingHistory &&
+                        !_isLoading &&
+                        _cicloPendienteDeContinuidad != null &&
+                        _cicloDeConcierto(_current) == null &&
+                        _current?.title != 'Diagnóstico inicial')
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('agora-invitar-continuidad'),
+                            onPressed: _abriendoDiagnosticoContinuidad
+                                ? null
+                                : () => _abrirDiagnosticoContinuidad(
+                                    _cicloPendienteDeContinuidad!.id),
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text(
+                              'Conversar sobre tu nuevo punto de partida'),
+                          ),
+                        ),
+                      ),
                     if (_cierreConciertoDisponible && !_conciertoFinalYaCerrado)
                       SafeArea(
                         top: false,
