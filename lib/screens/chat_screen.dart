@@ -67,6 +67,7 @@ class _ChatScreenState extends State<ChatScreen>
   /// La experiencia inmersiva solo se abre cuando Ágora va a responder con voz.
   bool _immersiveVoiceMode = false;
   bool _isListening = false;
+  bool _deteniendoDictadoPorUsuario = false;
   String _textoAntesDeDictar = '';
 
   /// Cada vez que se empieza a dictar sube este número. Lo que llegue del
@@ -144,10 +145,18 @@ class _ChatScreenState extends State<ChatScreen>
   Future<void> _toggleDictado() async {
     if (_isListening) {
       final sesion = _sesionDictado;
-      await VoiceService.stopListening();
+      _deteniendoDictadoPorUsuario = true;
+      try {
+        await VoiceService.stopListening();
+      } catch (error) {
+        debugPrint('No se pudo detener el dictado: $error');
+      } finally {
+        _deteniendoDictadoPorUsuario = false;
+      }
       if (!mounted) return;
 
       setState(() => _isListening = false);
+      // Solo el botón de detener envía una sesión de voz inmersiva.
       _enviarDictadoInmersivoSiCorresponde(sesion);
       return;
     }
@@ -167,10 +176,23 @@ class _ChatScreenState extends State<ChatScreen>
       },
       onDone: () {
         if (!mounted || sesion != _sesionDictado) return;
-        setState(() => _isListening = false);
-        _enviarDictadoInmersivoSiCorresponde(sesion);
+        final terminoPorUsuario = _deteniendoDictadoPorUsuario;
+        setState(() {
+          _isListening = false;
+          // Si Android cierra la escucha inesperadamente, permitimos
+          // revisar el borrador en vez de enviarlo a medias.
+          if (!terminoPorUsuario) _immersiveVoiceMode = false;
+        });
+        if (!terminoPorUsuario && _controller.text.trim().isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(
+              'El micrófono se interrumpió, pero tu dictado se conservó. '
+              'Toca el micrófono para continuar o corrige el texto.',
+            )),
+          );
+        }
       },
-      onError: (_) {},
+      onError: (mensaje) => debugPrint('Dictado interrumpido: $mensaje'),
     );
 
     if (!activado && mounted && sesion == _sesionDictado) {
