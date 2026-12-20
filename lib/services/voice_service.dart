@@ -160,13 +160,28 @@ class VoiceService {
   static int _sesionVoz = 0;
   static int _intentosReanudacion = 0;
   static bool _resultadoFinalEntregado = false;
+  static String _ultimoParcialSegmento = '';
+  static int _numeroSegmento = 0;
   static void Function()? _alTerminar;
   static void Function(String mensaje)? _alFallar;
   static void Function(String texto, bool finalResult)? _alResultado;
 
+  /// Android a veces cierra un tramo sin mandar el resultado final. Antes de
+  /// reabrir el micrófono, conservamos su último texto parcial para que el
+  /// tramo siguiente no lo reemplace. Si llega el resultado final, prevalece
+  /// sobre este borrador.
+  static void _conservarUltimoTramo() {
+    if (!_resultadoFinalEntregado && _ultimoParcialSegmento.isNotEmpty) {
+      _resultadoFinalEntregado = true;
+      _alResultado?.call(_ultimoParcialSegmento, true);
+    }
+    _ultimoParcialSegmento = '';
+  }
+
   /// Se ejecuta una sola vez cuando la persona detiene el dictado o el
   /// dispositivo ya no puede continuar. Las pausas normales no lo disparan.
   static void _terminar() {
+    _conservarUltimoTramo();
     _escuchaSolicitada = false;
     _segmentoActivo = false;
     _sesionVoz++;
@@ -248,36 +263,46 @@ class VoiceService {
   static Future<void> _escucharSegmento(int sesion) async {
     if (!_escuchaSolicitada || sesion != _sesionVoz) return;
     _resultadoFinalEntregado = false;
-    _segmentoActivo = false;
+    _ultimoParcialSegmento = '';
+    final segmento = ++_numeroSegmento;
     final idioma = await _elegirIdiomaDictado();
     if (!_escuchaSolicitada || sesion != _sesionVoz) return;
-    await _speech.listen(
-      localeId: idioma,
-      onResult: (resultado) {
-        if ((!_escuchaSolicitada && !_deteniendoManualmente) ||
-            sesion != _sesionVoz) return;
-        final texto = resultado.recognizedWords.trim();
-        if (texto.isEmpty) return;
-        if (resultado.finalResult) {
-          // Algunos reconocedores notifican el resultado final dos veces.
-          if (_resultadoFinalEntregado) return;
-          _resultadoFinalEntregado = true;
-          _alResultado?.call(texto, true);
-        } else if (!_resultadoFinalEntregado) {
-          _alResultado?.call(texto, false);
-        }
-      },
-      listenFor: const Duration(minutes: 5),
-      pauseFor: const Duration(seconds: 30),
-      listenOptions: stt.SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: false,
-        autoPunctuation: true,
-        listenMode: stt.ListenMode.dictation,
-      ),
-    );
-    if (_escuchaSolicitada && sesion == _sesionVoz) {
-      _segmentoActivo = true;
+
+    // Marcarlo activo antes de escuchar evita perder un "done" muy rápido
+    // que en ciertos Android llega incluso antes de finalizar listen().
+    _segmentoActivo = true;
+    try {
+      await _speech.listen(
+        localeId: idioma,
+        onResult: (resultado) {
+          if ((!_escuchaSolicitada && !_deteniendoManualmente) ||
+              sesion != _sesionVoz || segmento != _numeroSegmento) return;
+          final texto = resultado.recognizedWords.trim();
+          if (texto.isEmpty) return;
+          if (resultado.finalResult) {
+            // Algunos reconocedores notifican el resultado final dos veces.
+            if (_resultadoFinalEntregado) return;
+            _resultadoFinalEntregado = true;
+            _ultimoParcialSegmento = '';
+            _alResultado?.call(texto, true);
+          } else if (!_resultadoFinalEntregado) {
+            _ultimoParcialSegmento = texto;
+            _alResultado?.call(texto, false);
+          }
+        },
+        listenFor: const Duration(minutes: 5),
+        // Android puede imponer su propio límite al silencio aun siendo mayor.
+        pauseFor: const Duration(seconds: 30),
+        listenOptions: stt.SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: false,
+          autoPunctuation: true,
+          listenMode: stt.ListenMode.dictation,
+        ),
+      );
+    } catch (_) {
+      _segmentoActivo = false;
+      rethrow;
     }
   }
 
@@ -289,8 +314,9 @@ class VoiceService {
       try {
         // El servicio nativo suele liberar el micrófono un instante después
         // de notificar "done". No enviamos el mensaje por un silencio.
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         if (!_escuchaSolicitada || sesion != _sesionVoz) return;
+        _conservarUltimoTramo();
         await _escucharSegmento(sesion);
         _intentosReanudacion = 0;
       } catch (error) {
@@ -328,6 +354,7 @@ class VoiceService {
     _alFallar = onError;
     _alResultado = onResult;
     _intentosReanudacion = 0;
+    _ultimoParcialSegmento = '';
     final disponible = await initSpeech();
     if (!disponible) {
       onError?.call('no_disponible');
@@ -352,6 +379,7 @@ class VoiceService {
     // Dar oportunidad al motor de completar la última frase al detener.
     try {
       await _speech.stop();
+      _conservarUltimoTramo();
     } finally {
       _deteniendoManualmente = false;
       _terminar();
