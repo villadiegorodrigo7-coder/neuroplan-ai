@@ -1000,8 +1000,16 @@ class _ChatScreenState extends State<ChatScreen>
       _controller.clear();
     });
     _scrollToBottom();
-    await _persist();
-    await _recordarChatActivo(conv);
+
+    // Mostrar el mensaje inmediatamente y preparar el contexto local mientras
+    // se persiste. Esperar estas tres operaciones en paralelo evita varias
+    // demoras consecutivas antes de consultar a Ágora.
+    final herramientasFuturas =
+        HerramientasService.cargar(consultarNube: false);
+    await Future.wait<void>([
+      _persist(),
+      _recordarChatActivo(conv),
+    ]);
 
     // El último mensaje (el que acaba de escribir el usuario) se envía aparte
     // en sendMessage, así que se excluye del historial para no duplicarlo.
@@ -1031,7 +1039,7 @@ class _ChatScreenState extends State<ChatScreen>
 
     final auth = Supabase.instance.client.auth;
     final cuenta = auth.currentUser?.id;
-    final datos = await HerramientasService.cargar();
+    final datos = await herramientasFuturas;
     if (!mounted || auth.currentUser?.id != cuenta) return;
     final objetivos = _permiteAcciones(conv) &&
             datos.puedeCrearRuedaObjetivos(DateTime.now())
