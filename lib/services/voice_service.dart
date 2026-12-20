@@ -156,6 +156,7 @@ class VoiceService {
   static bool _escuchaSolicitada = false;
   static bool _deteniendoManualmente = false;
   static bool _reanudando = false;
+  static bool _reanudacionPendiente = false;
   static bool _segmentoActivo = false;
   static int _sesionVoz = 0;
   static int _intentosReanudacion = 0;
@@ -307,13 +308,19 @@ class VoiceService {
   }
 
   static void _reanudarEscucha() {
-    if (!_escuchaSolicitada || _reanudando) return;
+    if (!_escuchaSolicitada) return;
+    if (_reanudando) {
+      // Android puede emitir "done" mientras ya se está creando un segmento.
+      // Nunca perdemos esa petición; dejamos un único reinicio pendiente.
+      _reanudacionPendiente = true;
+      return;
+    }
     _reanudando = true;
     final sesion = _sesionVoz;
     Future<void>(() async {
       try {
-        // El servicio nativo suele liberar el micrófono un instante después
-        // de notificar "done". No enviamos el mensaje por un silencio.
+        // El motor nativo necesita liberar el micrófono antes de reabrirlo.
+        // El usuario no tiene que pulsar de nuevo tras cada silencio.
         await Future<void>.delayed(const Duration(milliseconds: 300));
         if (!_escuchaSolicitada || sesion != _sesionVoz) return;
         _conservarUltimoTramo();
@@ -326,15 +333,18 @@ class VoiceService {
         if (_intentosReanudacion >= 3) {
           _alFallar?.call('No pude reactivar el micrófono.');
           _terminar();
+        } else {
+          _reanudacionPendiente = true;
         }
       } finally {
         _reanudando = false;
       }
-      // Tras un fallo transitorio, otro intento sin borrar el texto anterior.
+      // Si "done" llegó durante listen(), reintentar al finalizar, sin
+      // dejar dos sesiones simultáneas ni perder la última frase.
       if (_escuchaSolicitada &&
           sesion == _sesionVoz &&
-          _intentosReanudacion > 0 &&
-          _intentosReanudacion < 3) {
+          _reanudacionPendiente) {
+        _reanudacionPendiente = false;
         _reanudarEscucha();
       }
     });
@@ -354,6 +364,7 @@ class VoiceService {
     _alFallar = onError;
     _alResultado = onResult;
     _intentosReanudacion = 0;
+    _reanudacionPendiente = false;
     _ultimoParcialSegmento = '';
     final disponible = await initSpeech();
     if (!disponible) {
