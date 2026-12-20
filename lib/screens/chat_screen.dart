@@ -1004,8 +1004,7 @@ class _ChatScreenState extends State<ChatScreen>
     // Mostrar el mensaje inmediatamente y preparar el contexto local mientras
     // se persiste. Esperar estas tres operaciones en paralelo evita varias
     // demoras consecutivas antes de consultar a Ágora.
-    final herramientasFuturas =
-        HerramientasService.cargar(consultarNube: false);
+    final herramientasFuturas = HerramientasService.cargar();
     await Future.wait<void>([
       _persist(),
       _recordarChatActivo(conv),
