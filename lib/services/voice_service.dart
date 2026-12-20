@@ -151,6 +151,8 @@ class VoiceService {
   // ------------------------------------------------------------------
 
   static bool _speechReady = false;
+  static String? _idiomaDictado;
+  static bool _idiomaDictadoCargado = false;
   static bool _escuchaSolicitada = false;
   static bool _deteniendoManualmente = false;
   static bool _reanudando = false;
@@ -214,23 +216,27 @@ class VoiceService {
 
   /// Escoge español de Colombia cuando el teléfono lo tenga disponible.
   static Future<String?> _elegirIdiomaDictado() async {
+    if (_idiomaDictadoCargado) return _idiomaDictado;
     try {
       final idiomas = await _speech.locales();
       for (final pref in ['es_CO', 'es_MX', 'es_US', 'es_419']) {
         for (final idioma in idiomas) {
           if (_normalizar(idioma.localeId) == _normalizar(pref)) {
-            return idioma.localeId;
+            _idiomaDictadoCargado = true;
+          return _idiomaDictado = idioma.localeId;
           }
         }
       }
       for (final idioma in idiomas) {
         if (_normalizar(idioma.localeId).startsWith('es')) {
-          return idioma.localeId;
+          _idiomaDictadoCargado = true;
+          return _idiomaDictado = idioma.localeId;
         }
       }
     } catch (error) {
       debugPrint('Voz: no se pudieron leer los idiomas: $error');
     }
+    _idiomaDictadoCargado = true;
     return null;
   }
 
