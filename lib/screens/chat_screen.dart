@@ -1304,12 +1304,15 @@ class _ChatScreenState extends State<ChatScreen>
 
     // --- Tareas del usuario, por cuadrante de la Matriz de Eisenhower ---
     if (_cicloDeConcierto(conversacionActual) == null) {
-      final tareas = await _construirContextoTareas();
-      if (tareas != null) partes.add(tareas);
-
-      // --- Registro diario ---
-      final diario = await _construirContextoDiario();
-      if (diario != null) partes.add(diario);
+      // Son lecturas independientes; consultarlas a la vez reduce el tiempo
+      // hasta que Ágora recibe el mensaje.
+      final resúmenes = await Future.wait<String?>([
+        _construirContextoTareas(),
+        _construirContextoDiario(),
+      ]);
+      for (final resumen in resúmenes) {
+        if (resumen != null) partes.add(resumen);
+      }
     }
 
     final diagnosticoInicial = _conversations
