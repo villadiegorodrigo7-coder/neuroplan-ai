@@ -11,6 +11,7 @@ on:
       - 'lib/services/contexto_diagnostico_rueda.dart'
       - 'test/diagnostico_continuidad_test.dart'
       - 'test/historial_agora_test.dart'
+      - 'test/chat_scroll_reciente_test.dart'
       - '.github/workflows/diagnostico-continuidad-tests.yml'
   workflow_dispatch:
 
@@ -28,4 +29,4 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
       - name: Comprobar historial y continuidad
-        run: flutter test test/diagnostico_continuidad_test.dart test/historial_agora_test.dart test/contexto_diagnostico_rueda_test.dart
+        run: flutter test test/diagnostico_continuidad_test.dart test/historial_agora_test.dart test/chat_scroll_reciente_test.dart test/contexto_diagnostico_rueda_test.dart
