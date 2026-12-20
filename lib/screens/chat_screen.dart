@@ -1137,10 +1137,10 @@ class _ChatScreenState extends State<ChatScreen>
               .toList()
               .reversed
               .map((m) => '- ${_recortar(m.content, max: 280)}')
-              .join('\\n');
+              .join('\n');
           if (experiencias.isNotEmpty) {
             partes.add('Lo que la persona expresó en el Concierto Final '
-                'del ciclo anterior, no necesariamente vigente hoy:\\n'
+                'del ciclo anterior, no necesariamente vigente hoy:\n'
                 '$experiencias');
           }
         }
@@ -1160,11 +1160,11 @@ class _ChatScreenState extends State<ChatScreen>
               .toList()
               .reversed
               .map((m) => '- ${_recortar(m.content, max: 220)}')
-              .join('\\n');
+              .join('\n');
           if (expresiones.isNotEmpty) {
             partes.add('Antecedente conversacional del '
                 '${anterior.createdAt.toIso8601String().split('T').first}, '
-                'pendiente de confirmar su vigencia:\\n$expresiones');
+                'pendiente de confirmar su vigencia:\n$expresiones');
           }
         }
       }
