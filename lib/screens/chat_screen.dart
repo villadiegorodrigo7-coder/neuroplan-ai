@@ -285,6 +285,7 @@ class _ChatScreenState extends State<ChatScreen>
     // Los seguimientos existentes permanecen disponibles en el historial.
     await _recuperarDiagnosticoCompleto();
     await _actualizarPropuestaInicioCiclo();
+    _scrollToBottom();
   }
 
   /// Crea o recupera la conversación especial del ciclo. El contexto queda
@@ -1476,14 +1477,15 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
+    // La lista está invertida: el último mensaje tiene desplazamiento cero.
+    // El post-frame evita medir una lista antigua al cambiar de conversación.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
@@ -1906,10 +1908,13 @@ class _ChatScreenState extends State<ChatScreen>
 
     return ListView.builder(
       controller: _scrollController,
+      reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       itemCount: messages.length,
       itemBuilder: (context, index) {
-        final msg = messages[index];
+        // Permite abrir conversaciones largas en el mensaje más reciente,
+        // sin calcular alturas de cientos de mensajes anteriores.
+        final msg = messages[messages.length - 1 - index];
         if (msg.role == 'system') return const SizedBox.shrink();
         final isUser = msg.role == 'user';
         return Align(
