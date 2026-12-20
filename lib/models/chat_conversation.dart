@@ -12,6 +12,10 @@ class ChatMessageData {
 
 class ChatConversation {
   static const marcaCicloConcierto = 'CONCIERTO_FINAL_CICLO:';
+  // Una conversación de continuidad por ciclo cerrado; sobrevive a la
+  // sincronización con Supabase porque vive en los mensajes persistidos.
+  static const marcaCicloDiagnosticoContinuidad =
+      'DIAGNOSTICO_CONTINUIDAD_CICLO:';
 
   final String id;
   String title;
@@ -36,6 +40,20 @@ class ChatConversation {
       if (contenido.startsWith(marcaCicloConcierto)) {
         final idCiclo = contenido.substring(marcaCicloConcierto.length).trim();
         if (idCiclo.isNotEmpty) return idCiclo;
+      }
+    }
+    return null;
+  }
+
+  String? get cicloDiagnosticoContinuidadId {
+    for (final mensaje in messages) {
+      if (mensaje.role != 'system') continue;
+      final contenido = mensaje.content.trim();
+      if (contenido.startsWith(marcaCicloDiagnosticoContinuidad)) {
+        final id = contenido
+            .substring(marcaCicloDiagnosticoContinuidad.length)
+            .trim();
+        if (id.isNotEmpty) return id;
       }
     }
     return null;
